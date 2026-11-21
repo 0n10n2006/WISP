@@ -43,6 +43,12 @@ Run as a **standard (non-admin) user**. Tick each item.
 - [ ] `Ctrl+Alt+Space` opens the bar without a visible jump in size; a second open is instant.
 - [ ] Unplugging headphones: the volume slider controls the new default device within a few seconds.
 
+### Automatic model (v0.2.18)
+
+- [ ] Fresh install: Settings → Model shows "Automatic: newest Gemini Flash"; asking a question works and "Answered by" isn't shown.
+- [ ] Upgrading from 0.2.17 with Gemini 2.5 Flash chosen: the choice becomes Automatic.
+- [ ] Pick a model your key doesn't list any more (or type one in an old settings file): questions still get answered by the newest Flash.
+
 ### Review fixes and speed (v0.2.17)
 
 - [ ] Press `Win+Alt` for about half a second (a slow tap) and then ask a question: Wisp keeps listening and asks it when you pause.

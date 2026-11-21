@@ -1,6 +1,10 @@
 // Mirrors of the Rust types that cross the IPC boundary (camelCase).
 
 export type ThemePreference = "system" | "dark" | "light";
+
+/** "Pick for me": the newest stable Gemini Flash the key can use. */
+export const AUTO_MODEL = "auto";
+export const AUTO_LABEL = "Automatic: newest Gemini Flash (recommended)";
 export type MotionPreference = "system" | "reduced" | "full";
 
 export interface Shortcuts {
@@ -276,7 +280,7 @@ export const DEFAULT_SETTINGS: Settings = {
   islandScale: 1,
   windowPosition: null,
   globalShortcuts: DEFAULT_SHORTCUTS,
-  selectedModel: "gemini-2.5-flash",
+  selectedModel: "auto",
   voiceEnabled: true,
   voiceSounds: true,
   fastMode: true,

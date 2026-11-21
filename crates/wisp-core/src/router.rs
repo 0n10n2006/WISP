@@ -327,9 +327,22 @@ fn best_of(models: &[String], fam: Family) -> Option<String> {
     picks.first().map(|m| m.to_string())
 }
 
-/// Used before the model list has been fetched.
-const FALLBACK_FLASH_LITE: &str = "gemini-2.5-flash-lite";
+/// Used before the model list has been fetched: Google's own aliases, which
+/// always point at the newest stable Flash and Flash-Lite.
+const FALLBACK_FLASH: &str = "gemini-flash-latest";
+const FALLBACK_FLASH_LITE: &str = "gemini-flash-lite-latest";
 const FALLBACK_GEMMA: &str = "gemma-3-27b-it";
+
+/// Whether `selected` means "pick the best Flash for me".
+pub fn is_auto(selected: &str) -> bool {
+    selected.is_empty() || selected.eq_ignore_ascii_case(crate::settings::AUTO_MODEL)
+}
+
+/// The model "auto" stands for with this key's model list (the alias when
+/// the list isn't known yet).
+pub fn auto_model(models: &[String]) -> String {
+    best_of(models, Family::Flash).unwrap_or_else(|| FALLBACK_FLASH.into())
+}
 
 /// What the user chose that shapes routing.
 #[derive(Debug, Clone, Default)]
@@ -344,8 +357,15 @@ pub struct Prefs {
 /// The Gemini-key chain: the chosen model, then the best Flash and Flash-Lite,
 /// then the best Gemma.
 fn gemini_chain(prefs: &Prefs, models: &[String]) -> Vec<Route> {
-    let mut ids = vec![prefs.selected.clone()];
+    let mut ids = Vec::new();
+    // A chosen model Google has retired (no longer listed for this key) is
+    // skipped rather than failing every request.
+    let retired = !models.is_empty() && !models.iter().any(|m| m == &prefs.selected);
+    if !is_auto(&prefs.selected) && !retired {
+        ids.push(prefs.selected.clone());
+    }
     if models.is_empty() {
+        ids.push(FALLBACK_FLASH.into());
         ids.push(FALLBACK_FLASH_LITE.into());
         ids.push(FALLBACK_GEMMA.into());
     } else {
@@ -867,10 +887,53 @@ mod tests {
             ids(&r),
             [
                 "gemini:gemini-2.5-flash",
-                "gemini:gemini-2.5-flash-lite",
+                "gemini:gemini-flash-latest",
+                "gemini:gemini-flash-lite-latest",
                 "gemini:gemma-3-27b-it"
             ]
         );
+        // "Automatic" before the list arrives: Google's newest-model aliases.
+        let mut auto = prefs(false);
+        auto.selected = "auto".into();
+        let r = candidates(Task::Chat, &auto, &[], &QuotaBook::default(), 0);
+        assert_eq!(r[0].model, "gemini-flash-latest");
+    }
+
+    #[test]
+    fn automatic_follows_new_models_and_skips_retired_ones() {
+        let live: Vec<String> = [
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+            "gemini-3.8-flash-preview-10-2026",
+            "gemini-3.5-flash-lite",
+            "gemini-flash-latest",
+            "gemma-3-27b-it",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let mut auto = prefs(false);
+        auto.selected = "auto".into();
+        let r = candidates(Task::Chat, &auto, &live, &QuotaBook::default(), 0);
+        assert_eq!(
+            ids(&r),
+            [
+                "gemini:gemini-3.8-flash",
+                "gemini:gemini-3.5-flash-lite",
+                "gemini:gemma-3-27b-it"
+            ]
+        );
+        assert_eq!(auto_model(&live), "gemini-3.8-flash");
+        assert_eq!(auto_model(&[]), "gemini-flash-latest");
+        // A chosen model Google no longer lists isn't tried first any more.
+        let mut old = prefs(false);
+        old.selected = "gemini-2.5-flash".into();
+        let r = candidates(Task::Chat, &old, &live, &QuotaBook::default(), 0);
+        assert_eq!(r[0].model, "gemini-3.8-flash");
+        // A listed one is.
+        old.selected = "gemini-3.6-flash".into();
+        let r = candidates(Task::Chat, &old, &live, &QuotaBook::default(), 0);
+        assert_eq!(r[0].model, "gemini-3.6-flash");
     }
 
     #[test]

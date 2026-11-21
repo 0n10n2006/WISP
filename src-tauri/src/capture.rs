@@ -383,8 +383,8 @@ pub fn mask_outside(img: &mut RgbaImage, poly: &[(f64, f64)]) {
     }
     for (x, y, p) in img.enumerate_pixels_mut() {
         if !point_in_polygon(x as f64 + 0.5, y as f64 + 0.5, poly) {
-            for c in 0..3 {
-                p.0[c] = (p.0[c] as f32 * 0.22) as u8;
+            for c in p.0.iter_mut().take(3) {
+                *c = (*c as f32 * 0.22) as u8;
             }
         }
     }

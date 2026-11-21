@@ -208,7 +208,12 @@ impl GeminiClient {
         let models = self.list_models(key).await?;
         Ok(ConnectionReport {
             ok: true,
-            model_available: models.iter().any(|m| m.id == model),
+            // "auto" works whenever the key has any Flash model.
+            model_available: if crate::router::is_auto(model) {
+                models.iter().any(|m| m.id.contains("flash"))
+            } else {
+                models.iter().any(|m| m.id == model)
+            },
             models,
             latency_ms: started.elapsed().as_millis() as u64,
         })

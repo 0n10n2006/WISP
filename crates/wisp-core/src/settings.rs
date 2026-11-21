@@ -11,7 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+/// "Pick for me": the newest stable Gemini Flash the key can use, looked up
+/// from Google's live model list, so Wisp follows new releases by itself.
+pub const AUTO_MODEL: &str = "auto";
+pub const DEFAULT_MODEL: &str = AUTO_MODEL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -77,7 +80,7 @@ pub enum ConfirmPolicy {
 }
 
 /// Bumped when a stored setting's meaning changes; see `migrated`.
-pub const SETTINGS_REV: u32 = 2;
+pub const SETTINGS_REV: u32 = 3;
 
 /// What Wisp looks like when it's resting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -551,6 +554,14 @@ impl Settings {
     pub fn migrated(mut self) -> Self {
         // 0.2.11: voice uses Windows voice typing; the old engine, model,
         // language and pause settings are simply dropped when loading.
+        // 0.2.18: the old default (Gemini 2.x) is being retired by Google;
+        // those choices become "auto", which always uses the newest Flash.
+        if self.settings_rev < 3 {
+            let m = self.selected_model.to_ascii_lowercase();
+            if m.starts_with("gemini-2.") || m.starts_with("gemini-1.") || m.is_empty() {
+                self.selected_model = AUTO_MODEL.into();
+            }
+        }
         self.settings_rev = SETTINGS_REV;
         self
     }
@@ -655,6 +666,25 @@ impl SettingsStore {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn retired_default_models_become_automatic() {
+        let old: Settings =
+            serde_json::from_value(json!({"selectedModel": "gemini-2.5-flash", "settingsRev": 2}))
+                .unwrap();
+        assert_eq!(old.migrated().selected_model, AUTO_MODEL);
+        // A newer model the user chose on purpose is kept.
+        let picked: Settings =
+            serde_json::from_value(json!({"selectedModel": "gemini-3-pro", "settingsRev": 2}))
+                .unwrap();
+        assert_eq!(picked.migrated().selected_model, "gemini-3-pro");
+        // And once migrated, a 2.x choice made later is respected.
+        let later: Settings =
+            serde_json::from_value(json!({"selectedModel": "gemini-2.5-pro", "settingsRev": 3}))
+                .unwrap();
+        assert_eq!(later.migrated().selected_model, "gemini-2.5-pro");
+        assert_eq!(Settings::default().selected_model, AUTO_MODEL);
+    }
 
     #[test]
     fn old_voice_settings_are_dropped() {

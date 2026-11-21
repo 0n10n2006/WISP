@@ -110,6 +110,18 @@ async fn route_and_ask(
     .map_err(|(e, _)| e)
 }
 
+/// The models the key can use, as Google lists them.
+fn live() -> Vec<String> {
+    [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemma-3-27b-it",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
 #[tokio::test]
 async fn a_used_up_gemini_model_hands_over_to_flash_lite_then_gemma() {
     let server = MockServer::start().await;
@@ -158,7 +170,7 @@ async fn a_used_up_gemini_model_hands_over_to_flash_lite_then_gemma() {
     let routes = router::candidates(
         router::classify(&req),
         &prefs,
-        &[],
+        &live(),
         &book.lock().unwrap(),
         0,
     );
@@ -170,7 +182,7 @@ async fn a_used_up_gemini_model_hands_over_to_flash_lite_then_gemma() {
     let routes = router::candidates(
         router::Task::Chat,
         &prefs,
-        &[],
+        &live(),
         &book.lock().unwrap(),
         1_790_000_000,
     );
@@ -214,7 +226,7 @@ async fn openrouter_answers_simple_jobs_and_streams() {
     let routes = router::candidates(
         router::classify(&req),
         &prefs,
-        &[],
+        &live(),
         &book.lock().unwrap(),
         0,
     );
@@ -273,7 +285,7 @@ async fn openrouter_daily_limit_falls_back_to_gemini_without_leaking_the_key() {
     let routes = router::candidates(
         router::classify(&req),
         &prefs,
-        &[],
+        &live(),
         &book.lock().unwrap(),
         0,
     );
@@ -317,7 +329,7 @@ async fn screenshots_are_never_sent_to_openrouter() {
     let routes = router::candidates(
         router::classify(&req),
         &prefs,
-        &[],
+        &live(),
         &QuotaBook::default(),
         0,
     );

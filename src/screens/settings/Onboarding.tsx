@@ -3,7 +3,7 @@ import { Icon } from "../../components/Icon";
 import { WispMark } from "../../components/WispMark";
 import { presentError, toWispError, type WispError } from "../../services/errors";
 import { host } from "../../services/host";
-import type { ModelInfo } from "../../services/types";
+import { AUTO_LABEL, AUTO_MODEL, type ModelInfo } from "../../services/types";
 import { useSettings } from "../../state/settings";
 import { ExternalLink, LINKS } from "./common";
 
@@ -17,7 +17,7 @@ export function Onboarding({ onFinish }: { onFinish(): void }) {
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<WispError | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
-  const [model, setModel] = useState(snapshot?.settings.selectedModel ?? "gemini-2.5-flash");
+  const [model, setModel] = useState(snapshot?.settings.selectedModel ?? "auto");
 
   const saveKey = async () => {
     setTesting(true);
@@ -170,7 +170,10 @@ export function Onboarding({ onFinish }: { onFinish(): void }) {
             onFocus={() => void loadModels()}
             onChange={(e) => setModel(e.target.value)}
           >
-            {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+            <option value={AUTO_MODEL}>{AUTO_LABEL}</option>
+            {model !== AUTO_MODEL && !models.some((m) => m.id === model) && (
+              <option value={model}>{model}</option>
+            )}
             {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.displayName} ({m.id})

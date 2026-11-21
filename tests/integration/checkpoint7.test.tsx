@@ -68,6 +68,7 @@ describe("pickAlternative", () => {
     expect(pickAlternative(MOCK_MODELS, "gemini-2.5-pro")?.id).toBe("gemini-2.5-flash");
     expect(pickAlternative(MOCK_MODELS, "gemini-2.5-flash")?.id).toBe("gemini-2.5-flash-lite");
     expect(pickAlternative(MOCK_MODELS.slice(0, 1), "gemini-2.5-flash")).toBeNull();
+    expect(pickAlternative(MOCK_MODELS, "auto")?.id).toBe("gemini-2.5-flash-lite");
   });
 });
 

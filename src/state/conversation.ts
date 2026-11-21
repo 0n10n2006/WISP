@@ -216,10 +216,10 @@ export const useConversation = create<ConversationState>((set, get) => ({
       cancelFrame(frame);
       flush();
       const chosen = useSettings.getState().snapshot?.settings.selectedModel;
-      const via =
-        result.model && chosen && result.model !== chosen
-          ? result.modelLabel || result.model
-          : undefined;
+      // With "Automatic" the model varies by design: mention it only when
+      // the first choice was used up and another one answered.
+      const differs = chosen === "auto" ? result.fellBack : result.model !== chosen;
+      const via = result.model && chosen && differs ? result.modelLabel || result.model : undefined;
       patchModel((m) => ({
         ...m,
         text: result.text || m.text,

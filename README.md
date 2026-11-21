@@ -44,6 +44,7 @@ the security model, and [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for testing.
 | v0.2.15: voice that stops when you do, hold-to-talk, clear listening states              | ✅    |
 | v0.2.16: held voice keys no longer drop questions or turn dictation into shortcuts       | ✅    |
 | v0.2.17: review fixes: slow taps, questions not hijacked, faster history and file index  | ✅    |
+| v0.2.18: Automatic model choice that follows Google's newest Gemini Flash                | ✅    |
 
 What's left is the manual Windows 11 smoke test in `docs/TEST_PLAN.md`.
 
@@ -288,7 +289,11 @@ it runs then (anything more than an hour away asks first). Waiting actions show 
 ## Free models and routing
 
 Google's free tier gives its best Flash models only a few requests a day. Wisp makes the most of it by
-picking a model per job and switching when one runs out (**Settings → Model → Free models**):
+picking a model per job and switching when one runs out (**Settings → Model → Free models**).
+
+The model is **Automatic** by default: Wisp asks Google which models your key can use and picks the newest
+stable Gemini Flash (and the newest Flash-Lite and Gemma behind it), so new Gemini releases are used as soon
+as your key has them and retired ones are dropped by themselves. You can still pick a specific model.
 
 | Job                                                     | Tried in this order                                            |
 | ------------------------------------------------------- | -------------------------------------------------------------- |

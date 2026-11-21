@@ -7,6 +7,8 @@ import {
   chordLabel,
   HOLD_CHOICES,
   type HoldChord,
+  AUTO_LABEL,
+  AUTO_MODEL,
   type ModelInfo,
   type Settings,
   type ShortcutAction,
@@ -219,7 +221,10 @@ export function ModelTab() {
           onChange={(e) => void update({ selectedModel: e.target.value })}
           disabled={!hasKey}
         >
-          {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+          <option value={AUTO_MODEL}>{AUTO_LABEL}</option>
+          {model !== AUTO_MODEL && !models.some((m) => m.id === model) && (
+            <option value={model}>{model}</option>
+          )}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.displayName} ({m.id})
@@ -227,8 +232,10 @@ export function ModelTab() {
           ))}
         </select>
         <p className="setting-desc">
-          Only models your key can use are listed. Free-tier quotas differ per model and change over
-          time. <ExternalLink href={LINKS.rateLimits}>Rate limits</ExternalLink>{" "}
+          Automatic uses the newest stable Gemini Flash your key can use, and switches to newer ones
+          as Google releases them. Only models your key can use are listed. Free-tier quotas differ
+          per model and change over time.{" "}
+          <ExternalLink href={LINKS.rateLimits}>Rate limits</ExternalLink>{" "}
           <ExternalLink href={LINKS.billing}>Billing</ExternalLink>
         </p>
       </section>

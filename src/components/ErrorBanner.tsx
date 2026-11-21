@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { presentError, retryHint, type WispError } from "../services/errors";
 import { host } from "../services/host";
-import type { ModelInfo } from "../services/types";
+import { AUTO_MODEL, type ModelInfo } from "../services/types";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -17,6 +17,9 @@ interface Props {
 /** Pick the best alternative: prefer Flash models, then anything else. */
 export function pickAlternative(models: ModelInfo[], current: string): ModelInfo | null {
   const others = models.filter((m) => m.id !== current && !m.id.includes("preview"));
+  // "Automatic" already means the best Flash: the lighter Flash-Lite is the
+  // one with quota left.
+  if (current === AUTO_MODEL) return others.find((m) => m.id.includes("flash-lite")) ?? null;
   return (
     others.find((m) => m.id.includes("flash") && !m.id.includes("lite")) ??
     others.find((m) => m.id.includes("flash")) ??
