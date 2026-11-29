@@ -44,6 +44,9 @@ pub enum AskEvent {
         outcome: String,
         message: String,
     },
+    /// Outside text (file names) was read for this answer: what follows in
+    /// the chat isn't only the user's (kept even if the answer is stopped).
+    SawOutside,
 }
 
 #[derive(Serialize)]
@@ -245,6 +248,9 @@ pub async fn ask(
             let response = if i >= wisp_core::tools::MAX_CALLS_PER_TURN {
                 json!({ "ok": false, "error": "Too many actions at once; this one was not run." })
             } else if call.name == "find_files" {
+                if !saw_files {
+                    let _ = on_event.send(AskEvent::SawOutside);
+                }
                 saw_files = true;
                 find_files(&state, &call.args).await
             } else {

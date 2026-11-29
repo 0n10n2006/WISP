@@ -221,6 +221,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
         onDelta,
         (ev) =>
           patchModel((m) => {
+            if (ev.type === "sawOutside") return { ...m, outside: true };
             const notes = [...(m.actions ?? [])];
             if (ev.type === "actionProposed") {
               notes.push({

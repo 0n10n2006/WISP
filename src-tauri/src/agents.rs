@@ -133,10 +133,14 @@ pub async fn start(app: AppHandle, kind: AgentKind) -> Result<AgentJob> {
         let state = a.state::<AppState>();
         state.requests.lock().expect("requests").remove(&id);
         let _ = match result {
-            // Deleted just as it finished: no file or "finished" left behind.
+            // Cancelled or deleted just as it finished: no file or
+            // "finished" left behind (updating a deleted row does nothing).
             Ok(path) if token.is_cancelled() => {
                 let _ = std::fs::remove_file(&path);
-                Ok(())
+                state
+                    .db
+                    .update_job(&id, "cancelled", 0.0, Some("Cancelled"), None)
+                    .map(|_| ())
             }
             Ok(path) => {
                 let _ = state

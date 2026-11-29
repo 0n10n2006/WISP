@@ -789,11 +789,15 @@ impl Db {
                 |r| r.get(0),
             )
         })?;
-        let next = series
-            .as_deref()
-            .map(parse_ts)
-            .or(task.due_at)
-            .and_then(|d| next_occurrence(d, task.repeat, at, tz));
+        // Snoozed after it already moved on (the usual flow: it fired, so
+        // its next time was set, then Snooze): that next time still stands.
+        let next = match series.as_deref().map(parse_ts) {
+            Some(usual) if usual > at => Some(usual),
+            Some(usual) => next_occurrence(usual, task.repeat, at, tz),
+            None => task
+                .due_at
+                .and_then(|d| next_occurrence(d, task.repeat, at, tz)),
+        };
         self.with(|c| {
             match next {
                 Some(n) => c.execute(
@@ -1282,6 +1286,37 @@ mod v2_tests {
         let cest = FixedOffset::east_opt(2 * 3600).unwrap();
         let n = next_occurrence(fri, Repeat::Daily, after, &cest).unwrap();
         assert_eq!(n.with_timezone(&cest).format("%H:%M").to_string(), "11:00");
+    }
+
+    #[test]
+    fn snoozing_after_it_fires_keeps_the_next_day() {
+        let d = db();
+        let utc = FixedOffset::east_opt(0).unwrap();
+        let due = Utc.timestamp_opt(Utc::now().timestamp() + 300, 0).unwrap();
+        let t = d
+            .create_task(&NewTask {
+                title: "Pills".into(),
+                notes: None,
+                due_at: Some(due),
+                notification_enabled: true,
+                repeat: Repeat::Daily,
+            })
+            .unwrap();
+        // It fires (moves to tomorrow), the user snoozes 10 min, it fires again.
+        d.mark_notified_at(&t.id, due + Duration::seconds(1), &utc)
+            .unwrap();
+        assert_eq!(
+            d.get_task(&t.id).unwrap().unwrap().due_at,
+            Some(due + Duration::days(1))
+        );
+        let snoozed = Utc.timestamp_opt(Utc::now().timestamp() + 900, 0).unwrap();
+        d.snooze_task(&t.id, snoozed).unwrap();
+        d.mark_notified_at(&t.id, snoozed + Duration::seconds(1), &utc)
+            .unwrap();
+        assert_eq!(
+            d.get_task(&t.id).unwrap().unwrap().due_at,
+            Some(due + Duration::days(1))
+        );
     }
 
     #[test]

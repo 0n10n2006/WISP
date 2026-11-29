@@ -20,7 +20,8 @@ function Tile({ item, starred }: { item: LaunchItem; starred: boolean }) {
   // Made from the latest list once earlier changes have landed.
   const toggleStar = () =>
     void useSettings.getState().updateWith((cur) => ({
-      starredApps: starred
+      // From the list itself, not this render: a double click can't add twice.
+      starredApps: cur.starredApps.includes(item.id)
         ? cur.starredApps.filter((x) => x !== item.id)
         : [...cur.starredApps, item.id].slice(-50),
     }));

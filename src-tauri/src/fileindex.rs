@@ -154,7 +154,8 @@ impl Indexer {
     /// Forget the index (Delete everything); it fills again at the next pass.
     pub fn clear(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(db) = self.db() {
+        // Opened first if need be: right after startup it may not be yet.
+        if let Some(db) = self.open_now() {
             let _ = db.clear();
         }
         self.recount();
@@ -303,6 +304,10 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
             }
         } else {
             let now = Instant::now();
+            // Off: nothing to wake for but messages (a past time would spin).
+            if !enabled {
+                next_full = next_full.max(now + FULL_EVERY);
+            }
             let due = waiting.map(|(first, last)| apply_at(first, last));
             let wake = due.map_or(next_full, |d| d.min(next_full));
             match rx.recv_timeout(wake.saturating_duration_since(now)) {

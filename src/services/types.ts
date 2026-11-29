@@ -442,6 +442,8 @@ export interface MemoryEntry {
 
 export type ActionEvent =
   | { type: "actionProposed"; id: string; kind: string; description: string }
+  /** File names were read for this answer (outside text). */
+  | { type: "sawOutside" }
   | {
       type: "actionResult";
       kind: string;
