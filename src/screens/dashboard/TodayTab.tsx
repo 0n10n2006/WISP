@@ -256,8 +256,13 @@ function Reminders({ day }: { day: Date | null }) {
     try {
       await host().taskCreate({
         title,
-        // Not picked: worked out at the moment it's added.
-        dueAt: fromLocalInput(picked ?? toLocalInput(defaultDue(day, Date.now()))),
+        // What's shown, unless that went by while the form sat open.
+        dueAt: fromLocalInput(
+          picked ??
+            (new Date(due).getTime() > Date.now()
+              ? due
+              : toLocalInput(defaultDue(day, Date.now()))),
+        ),
         notificationEnabled: true,
         repeat,
       });

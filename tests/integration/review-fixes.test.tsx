@@ -62,6 +62,22 @@ describe("fixes from the bug hunt", () => {
     expect(list).toEqual(expect.arrayContaining(["zoom", "teams"]));
   });
 
+  it("a focus timer's reminder is only closed once it has been shown", async () => {
+    const h = await setupMockHost({ withKey: true, onboarded: true });
+    const complete = vi.spyOn(h, "taskComplete");
+    await useNotch.getState().startTimer(1);
+    const id = useNotch.getState().timer!.taskId!;
+    // The countdown in the notch ends first: the reminder must still fire.
+    useNotch.getState().finishTimer();
+    expect(complete).not.toHaveBeenCalled();
+    await useNotch.getState().startTimer(1);
+    const next = useNotch.getState().timer!.taskId!;
+    // The reminder itself says it's due: now it's done.
+    useNotch.getState().finishTimer(next);
+    expect(complete).toHaveBeenCalledWith(next, true);
+    expect(next).not.toBe(id);
+  });
+
   it("a stopped focus timer isn't started late by a slow reminder", async () => {
     await setupMockHost({ withKey: true, onboarded: true });
     const n = useNotch.getState();

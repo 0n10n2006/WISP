@@ -136,8 +136,10 @@ export const useNotch = create<NotchState>((set, get) => ({
     store(TIMER_KEY, null);
     set({ timer: null });
     toast("Focus session finished", "success", 4000);
-    // Its reminder has done its job: don't leave it open in the lists.
-    if (t.taskId)
+    // Its reminder has done its job (it's what told us, so Windows has shown
+    // it): don't leave it open in the lists. The countdown ending here first
+    // leaves it alone, or the notification would never come.
+    if (taskId !== undefined && t.taskId)
       void host()
         .taskComplete(t.taskId, true)
         .catch(() => {});

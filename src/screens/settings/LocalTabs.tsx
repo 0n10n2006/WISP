@@ -155,8 +155,13 @@ export function RemindersTab() {
       await host().taskCreate({
         title,
         notes: notes || null,
-        // Not picked: an hour from the moment it's added.
-        dueAt: fromLocalInput(picked ?? toLocalInput(new Date(Date.now() + 3600_000))),
+        // What's shown, unless that went by while the form sat open.
+        dueAt: fromLocalInput(
+          picked ??
+            (new Date(due).getTime() > Date.now()
+              ? due
+              : toLocalInput(new Date(Date.now() + 3600_000))),
+        ),
         notificationEnabled: true,
       });
       setTitle("");
