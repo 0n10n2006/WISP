@@ -43,6 +43,20 @@ Run as a **standard (non-admin) user**. Tick each item.
 - [ ] `Ctrl+Alt+Space` opens the bar without a visible jump in size; a second open is instant.
 - [ ] Unplugging headphones: the volume slider controls the new default device within a few seconds.
 
+### Bug-hunt fixes (v0.2.19)
+
+- [ ] Ask a question, and while it's answering type another and press Enter: the first stops and the second is answered (nothing is lost).
+- [ ] Start dictation from the bar's mic, then click into Notepad: dictation keeps typing there.
+- [ ] Type `open budget` and press Enter at once: the file opens (it isn't sent to the model).
+- [ ] Type `C:\Users`: it stays a path (no Calculator chip); `1e6/12` = 83,333.33; `100 + 10%` = 110.
+- [ ] Offline, `100 usd to eur`: the row offers to ask instead of showing "…" forever.
+- [ ] Drag the dashboard volume and brightness sliders for a few seconds: they don't jump back, and the final value sticks.
+- [ ] Taskbar on auto-hide, a maximised browser in front: the notch stays (it only hides for real full screen).
+- [ ] Pause a media app (e.g. a suspended Spotify) and use the dashboard: volume and other controls still respond.
+- [ ] Dashboard dark-mode toggle: the taskbar and Explorer switch straight away.
+- [ ] A daily 9:00 reminder still fires at 9:00 the day after the clocks change.
+- [ ] Answers with emoji or accented letters never show "�".
+
 ### Automatic model (v0.2.18)
 
 - [ ] Fresh install: Settings → Model shows "Automatic: newest Gemini Flash"; asking a question works and "Answered by" isn't shown.
