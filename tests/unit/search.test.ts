@@ -28,6 +28,13 @@ describe("calculator", () => {
     expect(evaluate("constructor")).toBeNull();
     expect(evaluate("2+")).toBeNull();
     expect(evaluate("(2")).toBeNull();
+    // Scientific notation, and a percent added to what's before it.
+    expect(evaluate("1e6/12")).toBeCloseTo(83333.333);
+    expect(evaluate("3.5e2*2")).toBe(700);
+    expect(evaluate("2e")).toBeCloseTo(2 * Math.E);
+    expect(evaluate("100 + 10%")).toBeCloseTo(110);
+    expect(evaluate("200 - 15%")).toBeCloseTo(170);
+    expect(evaluate("10%*3+1")).toBeCloseTo(1.3);
     expect(formatNumber(1234.5)).toBe("1,234.5");
     expect(formatNumber(0.1 + 0.2)).toBe("0.3");
   });
@@ -51,6 +58,7 @@ describe("calculator", () => {
     expect(calculate("2 hours in minutes")?.display).toBe("120 min");
     expect(calculate("10 lb to kg")?.copy).toBe("4.5359237");
     expect(calculate("5 km in kg")).toBeNull();
+    expect(calculate("100 m2 in sq ft")?.display).toBe("1,076.391041671 ft2");
   });
 
   it("converts currency with the day's rates", () => {

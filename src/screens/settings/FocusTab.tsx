@@ -25,6 +25,7 @@ const COVER_TEXT: Record<Cover, string> = {
 export function FocusTab() {
   const s = useSettings((st) => st.snapshot?.settings);
   const update = useSettings((st) => st.update);
+  const updateWith = useSettings((st) => st.updateWith);
   const [cover, setCover] = useState<Cover | null>(null);
   const [windows, setWindows] = useState<OpenWindow[]>([]);
   const [name, setName] = useState("");
@@ -50,12 +51,16 @@ export function FocusTab() {
 
   if (!s) return null;
   const never = s.neverOverApps;
+  // Made from the latest list, so two quick clicks both count.
   const add = (app: string) => {
     const n = processName(app);
-    if (!n || never.includes(n)) return;
-    void update({ neverOverApps: [...never, n].sort() });
+    if (!n) return;
+    void updateWith((cur) =>
+      cur.neverOverApps.includes(n) ? null : { neverOverApps: [...cur.neverOverApps, n].sort() },
+    );
   };
-  const remove = (app: string) => void update({ neverOverApps: never.filter((a) => a !== app) });
+  const remove = (app: string) =>
+    void updateWith((cur) => ({ neverOverApps: cur.neverOverApps.filter((a) => a !== app) }));
   const suggestions = [...new Set(windows.map((w) => w.app))].filter(
     (a) => a && a !== "app" && !never.includes(a),
   );

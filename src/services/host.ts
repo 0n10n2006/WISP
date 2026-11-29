@@ -148,7 +148,8 @@ export interface Host {
 
   /** Listen with Windows' speech recognizer: dictation is typed into the app
    * you were using; a spoken question fills Wisp's bar. */
-  voiceStart(target: VoiceTarget): Promise<void>;
+  /** `session` comes back on every speech event, so late ones are told apart. */
+  voiceStart(target: VoiceTarget, session: number): Promise<void>;
   /** Stop listening now, keeping what was heard. */
   voiceStop(): Promise<void>;
   /** Stop listening and forget what was heard. */

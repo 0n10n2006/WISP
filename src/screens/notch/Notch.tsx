@@ -179,7 +179,7 @@ export function Notch() {
       h.onReminderDue((t) => {
         useDueReminders.getState().push(t);
         showReminder();
-        if (t.title === "Focus session finished") useNotch.getState().finishTimer();
+        if (t.title === "Focus session finished") useNotch.getState().finishTimer(t.id);
       }),
       h.onCaptureReady((c) => {
         useCapture.getState().setPending(c);

@@ -51,7 +51,7 @@ function tokenize(src: string): Tok[] | null {
       i++;
       continue;
     }
-    const num = s.slice(i).match(/^(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?/);
+    const num = s.slice(i).match(/^(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?(?:(?<=\d)e[+-]?\d+)?/i);
     if (num && num[0]) {
       out.push({ t: "num", v: Number(num[0].replace(/,/g, "")) });
       i += num[0].length;
@@ -91,7 +91,11 @@ function parse(toks: Tok[]): number | null {
       const t = peek();
       if (t?.t === "op" && (t.v === "+" || t.v === "-")) {
         p++;
-        const r = term();
+        const start = p;
+        let r = term();
+        // "100 + 10%" is 110, as on a calculator: a percent of what's before.
+        const lone = toks[start]?.t === "num" && p - start === 2 && toks[p - 1]?.v === "%";
+        if (lone) r *= v;
         v = t.v === "+" ? v + r : v - r;
       } else return v;
     }
@@ -269,7 +273,8 @@ function fromCelsius(c: number, u: string): number {
   return u === "°F" ? (c * 9) / 5 + 32 : u === "K" ? c + 273.15 : c;
 }
 
-const CONVERT = /^(.+?)\s*([a-z°/²][a-z°/² ]*?)\s+(?:in|to|as|into|=)\s+([a-z°/²][a-z°/² ]*)$/i;
+const CONVERT =
+  /^(.+?)\s*([a-z°/²][a-z0-9°/² ]*?)\s+(?:in|to|as|into|=)\s+([a-z°/²][a-z0-9°/² ]*)$/i;
 
 function unit(name: string): Unit | undefined {
   const n = name.trim().replace(/²/g, "2");

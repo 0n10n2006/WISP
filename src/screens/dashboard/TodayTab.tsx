@@ -91,19 +91,27 @@ function WeatherSetup() {
 
 function WeatherCard() {
   const place = useSettings((s) => s.snapshot?.settings.weatherPlace ?? null);
-  const [w, setW] = useState<Weather | null>(null);
-  const [failed, setFailed] = useState(false);
+  // Only a new place is a reason to fetch again (not every settings change),
+  // and an answer is only shown for the place it was asked for.
+  const lat = place?.latitude;
+  const lon = place?.longitude;
+  const key = `${lat},${lon}`;
+  const [got, setGot] = useState<{ key: string; w: Weather | null; failed: boolean } | null>(null);
   useEffect(() => {
-    if (!place) return;
+    if (lat === undefined || lon === undefined) return;
     let alive = true;
+    const k = `${lat},${lon}`;
     host()
       .weatherGet()
-      .then((x) => alive && setW(x))
-      .catch(() => alive && setFailed(true));
+      .then((x) => alive && setGot({ key: k, w: x, failed: false }))
+      .catch(() => alive && setGot({ key: k, w: null, failed: true }));
     return () => {
       alive = false;
     };
-  }, [place]);
+  }, [lat, lon]);
+  const mine = got?.key === key ? got : null;
+  const w = mine?.w ?? null;
+  const failed = mine?.failed ?? false;
   if (!place) return <WeatherSetup />;
   return (
     <div className="card weather">

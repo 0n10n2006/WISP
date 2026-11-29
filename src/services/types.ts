@@ -534,6 +534,8 @@ export type VoiceTarget = "app" | "bar";
 export interface Heard {
   target: VoiceTarget;
   text: string;
+  /** The session number given to voiceStart. */
+  session?: number;
   /** Why listening ended early (no network, no microphone…). */
   error?: string;
 }

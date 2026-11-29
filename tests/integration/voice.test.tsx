@@ -31,7 +31,7 @@ describe("voice (Windows speech recognition, no pop-up)", () => {
     const start = vi.spyOn(h, "voiceStart");
     render(<App />);
     await act(() => useVoice.getState().dictate());
-    expect(start).toHaveBeenCalledWith("app");
+    expect(start).toHaveBeenCalledWith("app", expect.any(Number));
     expect(useNotch.getState().mode).toBe("peek");
     expect(await screen.findByText("Meeting moved to Friday")).toBeInTheDocument();
     // Listening ends by itself; the notch tucks back.
@@ -44,7 +44,7 @@ describe("voice (Windows speech recognition, no pop-up)", () => {
     const start = vi.spyOn(h, "voiceStart");
     const user = await openBar();
     await user.click(await screen.findByRole("button", { name: "Dictate" }));
-    expect(start).toHaveBeenCalledWith("app");
+    expect(start).toHaveBeenCalledWith("app", expect.any(Number));
   });
 
   it("asks by voice: the words fill the bar and are asked when you pause", async () => {

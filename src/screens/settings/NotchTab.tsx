@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { DASHBOARD_TABS } from "../../lib/commands";
 import type {
   Accent,
@@ -228,12 +229,10 @@ export function NotchTab() {
             <div className="setting-text">
               <label htmlFor="accent-color">Your colour</label>
             </div>
-            <input
+            <ColorInput
               id="accent-color"
-              type="color"
-              className="color-input"
               value={s.accentColor}
-              onChange={(e) => void update({ accentColor: e.target.value })}
+              onCommit={(accentColor) => void update({ accentColor })}
             />
           </div>
         )}
@@ -288,5 +287,34 @@ export function NotchTab() {
         />
       </section>
     </div>
+  );
+}
+
+/** A colour picker that saves once dragging pauses, not on every pixel. */
+function ColorInput(props: { id: string; value: string; onCommit: (v: string) => void }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  return (
+    <input
+      id={props.id}
+      type="color"
+      className="color-input"
+      value={shown ?? props.value}
+      onChange={(e) => {
+        const v = e.target.value;
+        setShown(v);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          setShown(null);
+          props.onCommit(v);
+        }, 250);
+      }}
+    />
   );
 }

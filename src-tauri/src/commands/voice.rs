@@ -24,6 +24,8 @@ pub enum VoiceTarget {
 #[serde(rename_all = "camelCase")]
 struct Heard {
     target: VoiceTarget,
+    /// The UI's number for this session, so a late event is told apart.
+    session: u32,
     text: String,
     /// Why listening ended early (no network, no microphone…).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -48,7 +50,9 @@ pub async fn voice_start(
     app: AppHandle,
     state: State<'_, AppState>,
     target: VoiceTarget,
+    session: Option<u32>,
 ) -> CmdResult<()> {
+    let session = session.unwrap_or(0);
     if !state.settings().voice_enabled {
         return Err(WispError::new(
             ErrorCode::PermissionDenied,
@@ -94,6 +98,7 @@ pub async fn voice_start(
                 "wisp://speech",
                 Heard {
                     target,
+                    session,
                     text,
                     error: None,
                 },
@@ -110,6 +115,7 @@ pub async fn voice_start(
                 "wisp://speech-done",
                 Heard {
                     target,
+                    session,
                     text,
                     error,
                 },

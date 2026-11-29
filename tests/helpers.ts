@@ -37,7 +37,7 @@ export async function setupMockHost(
     timer: null,
   });
   useConfirm.setState({ pending: null });
-  useVoice.getState().stop();
+  useVoice.getState().cancel();
   if (opts.withKey) await h.setApiKey("AIzaTEST-key-0000000000000000000");
   if (opts.onboarded) await h.updateSettings({ onboardingComplete: true });
   await act(async () => {

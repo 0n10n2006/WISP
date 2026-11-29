@@ -60,8 +60,12 @@ interface NotchState {
   startTimer(minutes: number): Promise<void>;
   stopTimer(): Promise<void>;
   /** Called by the ticking clock when the timer has run out. */
-  finishTimer(): void;
+  /** The timer ran out; `taskId` is its reminder, when that's what said so. */
+  finishTimer(taskId?: string): void;
 }
+
+/** Each timer start or stop, so an older start can't win a race. */
+let timerGen = 0;
 
 export const useNotch = create<NotchState>((set, get) => ({
   mode: "sliver",
@@ -84,6 +88,7 @@ export const useNotch = create<NotchState>((set, get) => ({
 
   async startTimer(minutes) {
     await get().stopTimer();
+    const mine = ++timerGen;
     const startedAt = Date.now();
     const endsAt = startedAt + Math.round(minutes * 60_000);
     let taskId: string | null = null;
@@ -95,15 +100,24 @@ export const useNotch = create<NotchState>((set, get) => ({
         notificationEnabled: true,
       });
       taskId = t.id;
+      if (mine !== timerGen) {
+        // Stopped or replaced while its reminder was being made.
+        await host()
+          .taskDelete(t.id)
+          .catch(() => {});
+        return;
+      }
     } catch {
       /* the notch still shows the countdown */
     }
+    if (mine !== timerGen) return;
     const timer = { startedAt, endsAt, minutes, taskId };
     store(TIMER_KEY, timer);
     set({ timer });
   },
 
   async stopTimer() {
+    timerGen++;
     const t = get().timer;
     store(TIMER_KEY, null);
     set({ timer: null });
@@ -113,8 +127,9 @@ export const useNotch = create<NotchState>((set, get) => ({
         .catch(() => {});
   },
 
-  finishTimer() {
-    if (!get().timer) return;
+  finishTimer(taskId) {
+    const t = get().timer;
+    if (!t || (taskId !== undefined && t.taskId !== taskId)) return;
     store(TIMER_KEY, null);
     set({ timer: null });
     toast("Focus session finished", "success", 4000);

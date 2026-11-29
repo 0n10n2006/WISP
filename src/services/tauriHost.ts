@@ -140,7 +140,7 @@ export function createTauriHost(): Host {
     onCaptureReady: (cb) => subscribe<CaptureReady>("wisp://capture-ready", cb),
     onCaptureError: (cb) => subscribe<WispError>("wisp://capture-error", cb),
 
-    voiceStart: (target) => call("voice_start", { target }),
+    voiceStart: (target, session) => call("voice_start", { target, session }),
     voiceStop: () => call("voice_stop"),
     voiceCancel: () => call("voice_cancel"),
     onSpeech: (cb) => subscribe<Heard>("wisp://speech", cb),

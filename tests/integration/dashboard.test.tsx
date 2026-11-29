@@ -219,7 +219,7 @@ describe("voice keys", () => {
     const typing = vi.spyOn(h, "voiceStart");
     render(<App />);
     act(() => mock().hold({ chord: "dictate", phase: "tap" }));
-    await waitFor(() => expect(typing).toHaveBeenCalledWith("app"));
+    await waitFor(() => expect(typing).toHaveBeenCalledWith("app", expect.any(Number)));
     expect(useNotch.getState().mode).not.toBe("open");
     // Tapping again stops.
     const stop = vi.spyOn(h, "voiceStop");
@@ -232,7 +232,7 @@ describe("voice keys", () => {
     const typing = vi.spyOn(h, "voiceStart");
     render(<App />);
     act(() => mock().hold({ chord: "ask", phase: "tap" }));
-    await waitFor(() => expect(typing).toHaveBeenCalledWith("bar"));
+    await waitFor(() => expect(typing).toHaveBeenCalledWith("bar", expect.any(Number)));
     expect(useNotch.getState().mode).toBe("open");
     expect(await screen.findByPlaceholderText("Speak now…")).toBeInTheDocument();
   });
@@ -249,7 +249,7 @@ describe("voice keys", () => {
     const cancel = vi.spyOn(h, "voiceCancel");
     render(<App />);
     act(() => mock().hold({ chord: "dictate", phase: "start" }));
-    await waitFor(() => expect(typing).toHaveBeenCalledWith("app"));
+    await waitFor(() => expect(typing).toHaveBeenCalledWith("app", expect.any(Number)));
     expect(useVoice.getState().listening).toBe(true);
     // Letting go after only a moment is a slow tap: Wisp keeps listening.
     act(() => mock().hold({ chord: "dictate", phase: "stop" }));

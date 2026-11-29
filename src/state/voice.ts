@@ -86,6 +86,9 @@ let session = 0;
 let starting: Promise<unknown> = Promise.resolve();
 
 export const useVoice = create<VoiceState>((set, get) => {
+  /** An event from this session (not a stopped or cancelled one). */
+  const current = (h: Heard) =>
+    h.target === get().target && (h.session === undefined || h.session === session);
   const begin = async (target: VoiceTarget) => {
     const mine = ++session;
     if (foldTimer) clearTimeout(foldTimer);
@@ -93,7 +96,7 @@ export const useVoice = create<VoiceState>((set, get) => {
     listen(true);
     if (sounds()) playCue("start");
     try {
-      const started = host().voiceStart(target);
+      const started = host().voiceStart(target, mine);
       starting = started.catch(() => {});
       await started;
     } catch (e) {
@@ -148,7 +151,7 @@ export const useVoice = create<VoiceState>((set, get) => {
         stopGuard = setTimeout(() => {
           const v = get();
           if (mine !== session || !v.listening || !v.target) return;
-          v.done({ target: v.target, text: v.live });
+          v.done({ target: v.target, session: mine, text: v.live });
           void host()
             .voiceCancel()
             .catch(() => {});
@@ -159,21 +162,24 @@ export const useVoice = create<VoiceState>((set, get) => {
     cancel() {
       if (!get().listening) return;
       session++;
+      const target = get().target;
       set({ listening: false, target: null, live: "" });
       listen(false);
+      // Dictation had shown the peek: tuck it away again.
+      if (target === "app" && useNotch.getState().mode === "peek") setMode("sliver");
       void host()
         .voiceCancel()
         .catch(() => {});
     },
 
     heard(h) {
-      if (!get().listening) return;
+      if (!get().listening || !current(h)) return;
       set({ live: h.text, heardAt: Date.now() });
       if (h.target === "bar") useNotch.getState().setQuery(h.text);
     },
 
     done(h) {
-      if (!get().listening) return;
+      if (!get().listening || !current(h)) return;
       if (stopGuard) clearTimeout(stopGuard);
       const text = h.text.trim();
       const kind = h.error && !text ? "error" : text ? "done" : "nothing";

@@ -445,14 +445,15 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
   };
   let speechTimer: ReturnType<typeof setInterval> | null = null;
   let speechTarget: VoiceTarget = "app";
+  let speechSession = 0;
   let speechHeard = "";
   const endSpeech = () => {
     if (!speechTimer) return;
     clearInterval(speechTimer);
     speechTimer = null;
     const h = opts.voiceError
-      ? { target: speechTarget, text: speechHeard, error: opts.voiceError }
-      : { target: speechTarget, text: speechHeard };
+      ? { target: speechTarget, session: speechSession, text: speechHeard, error: opts.voiceError }
+      : { target: speechTarget, session: speechSession, text: speechHeard };
     speechHeard = "";
     listeners.speechDone.forEach((cb) => cb(h));
   };
@@ -1073,17 +1074,18 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
 
     // Windows speech recognition, simulated: the words arrive one by one,
     // then listening ends after a short pause.
-    voiceStart: async (target) => {
+    voiceStart: async (target, session) => {
       const text = opts.voice ?? (persist ? "What's the weather like tomorrow?" : "");
       const words = text.split(" ").filter(Boolean);
       if (speechTimer) clearInterval(speechTimer);
       let n = 0;
       speechTarget = target;
+      speechSession = session;
       speechTimer = setInterval(() => {
         if (n < words.length) {
           n += 1;
           speechHeard = words.slice(0, n).join(" ");
-          listeners.speech.forEach((cb) => cb({ target, text: speechHeard }));
+          listeners.speech.forEach((cb) => cb({ target, session, text: speechHeard }));
         } else endSpeech();
       }, 60);
     },

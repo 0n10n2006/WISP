@@ -72,6 +72,8 @@ export async function runCaptureAction(action: CaptureAction, web: boolean, thin
   useCapture.getState().setPending(null);
   useNotch.getState().setQuery("");
   const conversation = useConversation.getState();
+  // Only this answer is copied: a failed one leaves the last answer last.
+  const before = new Set(conversation.messages.map((m) => m.id));
   await conversation.ask(prompt, {
     contextKind: "screen",
     attachments: [{ mimeType: pending.mimeType, dataBase64: pending.dataBase64 }],
@@ -83,7 +85,8 @@ export async function runCaptureAction(action: CaptureAction, web: boolean, thin
   });
   if (action === "text") {
     const last = useConversation.getState().messages.at(-1);
-    if (last?.role === "model" && last.status === "done" && last.text.trim()) {
+    const fresh = last && !before.has(last.id);
+    if (fresh && last.role === "model" && last.status === "done" && last.text.trim()) {
       await host()
         .copyText(last.text.trim())
         .then(() => toast("Text copied", "success"))

@@ -41,6 +41,40 @@ function link(name: string, uri: string): LaunchItem {
   return { id: `uri:${uri}`, name, kind: "system", target: uri };
 }
 
+/** How long after a slider moves before polling may show Windows' value. */
+const SETTLE_MS = 1500;
+
+/** Sliders being sent right now, and when one last moved: polling waits. */
+let sliding = 0;
+let touchedAt = 0;
+const quiet = () => !sliding && Date.now() - touchedAt > SETTLE_MS;
+
+/** A sender that keeps at most one call in flight and always sends the
+ * latest value last (a dragged slider fires on every pixel). */
+function latest(send: (v: number) => Promise<unknown>): (v: number) => void {
+  let next: number | null = null;
+  let sending = false;
+  return (v) => {
+    next = v;
+    touchedAt = Date.now();
+    if (sending) return;
+    sending = true;
+    sliding += 1;
+    void (async () => {
+      while (next !== null) {
+        const value = next;
+        next = null;
+        await attempt(() => send(value));
+      }
+      sending = false;
+      sliding -= 1;
+      touchedAt = Date.now();
+    })();
+  };
+}
+const sendVolume = latest((v) => host().setVolume(v));
+const sendBrightness = latest((v) => host().winSettingSet({ setting: "brightness", value: v }));
+
 async function attempt(fn: () => Promise<unknown>): Promise<boolean> {
   try {
     await fn();
@@ -143,10 +177,10 @@ export default function ControlsTab() {
   // While the user is dragging or a change is in flight, keep our values.
   const busy = useRef(0);
   useEffect(() => {
-    if (controls.data && !busy.current) setC(controls.data);
+    if (controls.data && !busy.current && quiet()) setC(controls.data);
   }, [controls.data]);
   useEffect(() => {
-    if (win.data && !busy.current) setW(win.data);
+    if (win.data && !busy.current && quiet()) setW(win.data);
   }, [win.data]);
 
   const cs = c ?? controls.data;
@@ -336,7 +370,7 @@ export default function ControlsTab() {
           }}
           onChange={(v) => {
             patchControls({ volume: v, muted: false });
-            void attempt(() => host().setVolume(v));
+            sendVolume(v);
           }}
         />
         {ws && ws.brightness !== null && (
@@ -346,7 +380,7 @@ export default function ControlsTab() {
             value={ws.brightness}
             onChange={(v) => {
               setW({ ...ws, brightness: v });
-              void attempt(() => host().winSettingSet({ setting: "brightness", value: v }));
+              sendBrightness(v);
             }}
           />
         )}

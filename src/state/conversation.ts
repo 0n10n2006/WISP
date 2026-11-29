@@ -80,6 +80,15 @@ interface ConversationState {
 }
 
 let active: AskHandle | null = null;
+/** The request in flight, settled once it has fully ended. */
+let running: Promise<void> | null = null;
+/** Requests stopped by Wisp itself (a new question, New chat): what was
+ * typed for them isn't put back in the bar. */
+const superseded = new WeakSet<AskHandle>();
+const stopQuietly = () => {
+  if (active) superseded.add(active);
+  active?.cancel();
+};
 
 const scheduleFrame = (fn: () => void): number =>
   typeof requestAnimationFrame === "function"
@@ -122,7 +131,15 @@ export const useConversation = create<ConversationState>((set, get) => ({
 
   async ask(prompt, opts = {}) {
     const text = prompt.trim();
-    if ((!text && !opts.attachments?.length) || get().requestActive) return;
+    if (!text && !opts.attachments?.length) return;
+    if (get().requestActive) {
+      // A new question while one streams: stop that one and ask this.
+      stopQuietly();
+      await running;
+      if (get().requestActive) return;
+    }
+    let ended = () => {};
+    running = new Promise<void>((r) => (ended = r));
     const contextKind = opts.contextKind ?? "text";
     const history = historyFrom(get().messages);
     const userMsg: Message = {
@@ -249,7 +266,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
             ? s.messages.map((m) => (m.id === modelMsg.id ? { ...m, status: "stopped" } : m))
             : s.messages.filter((m) => m.id !== modelMsg.id && m.id !== userMsg.id),
           // Preserve what the user typed when nothing came back.
-          draft: hasText || opts.displayText ? s.draft : text,
+          draft: hasText || opts.displayText || superseded.has(handle) ? s.draft : text,
         }));
         return;
       }
@@ -264,6 +281,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
       }));
     } finally {
       if (active === handle) active = null;
+      ended();
     }
   },
 
@@ -305,7 +323,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
   },
 
   localAnswer(question, answer) {
-    if (get().requestActive) active?.cancel();
+    if (get().requestActive) stopQuietly();
     const base = { status: "done" as const, contextKind: "text" as const };
     set((s) => ({
       error: null,
@@ -321,7 +339,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
   setError: (error) => set({ error }),
 
   clear() {
-    active?.cancel();
+    stopQuietly();
     set({ messages: [], error: null, lastFailed: null, successFlash: false, memoryForChat: true });
   },
 }));

@@ -50,6 +50,7 @@ const NO_PAGES: BrowserItem[] = [];
 const NO_TABS: BrowserTab[] = [];
 const NO_WINDOWS: OpenWindow[] = [];
 const NO_SHORTCUTS: never[] = [];
+const NO_RATES: CurrencyRates = { base: "EUR", date: "", rates: {} };
 /** Wait this long after a keystroke before searching files. */
 const FILE_SEARCH_DELAY = 60;
 
@@ -171,10 +172,26 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     if (t === "processes") setProcs(null);
     if (t === "tabs") setTabs(null);
   };
+  // A tag typed as a bare "c:" might be the start of a drive path ("C:\\").
+  const bareTag = useRef<string | null>(null);
   const onInput = (value: string) => {
+    if (tag && bareTag.current && !query && /^[\\/]/.test(value)) {
+      // "C:" then "\\": a path after all, not the tag.
+      const letter = bareTag.current;
+      bareTag.current = null;
+      setTag(null);
+      setQuery(`${letter}:${value}`, true);
+      return;
+    }
     const parsed = tag ? null : parseTag(value);
-    if (parsed?.tag) chooseTag(parsed.tag, parsed.rest);
-    else setQuery(value, true);
+    if (parsed?.tag) {
+      const bare = /^\s*([a-z]):$/i.exec(value);
+      bareTag.current = bare ? bare[1]! : null;
+      chooseTag(parsed.tag, parsed.rest);
+    } else {
+      if (tag && value) bareTag.current = null;
+      setQuery(value, true);
+    }
   };
   const web = useNotch((n) => n.web);
   const think = useNotch((n) => n.think);
@@ -192,7 +209,6 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
   const catalogue = useCatalogue();
   // The highlighted row resets whenever the query changes.
   const [sel, setSel] = useState({ query: "", index: 0 });
-  const selected = sel.query === full ? sel.index : 0;
 
   const awareness = useSettings((s) => s.snapshot?.settings.appAwareness ?? true);
   const holdOn = useSettings((s) => s.snapshot?.settings.holdToTalk ?? true);
@@ -316,7 +332,8 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     host()
       .currencyRates()
       .then((r) => live && setRates(r))
-      .catch(() => {});
+      // No rates (offline): stop waiting, so the bar offers to ask instead.
+      .catch(() => live && setRates(NO_RATES));
     return () => {
       live = false;
     };
@@ -355,7 +372,13 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
         if (top) void runResult(top, { web, think });
       });
   }, [finished, catalogue, starred, windows, web, think, setQuery, indexOn, extras]);
-  useEffect(() => () => useVoice.getState().cancel(), []);
+  // Only asking by voice belongs to the bar: dictation into an app goes on.
+  useEffect(
+    () => () => {
+      if (useVoice.getState().target === "bar") useVoice.getState().cancel();
+    },
+    [],
+  );
 
   const results = useMemo(() => {
     if (pending) return [];
@@ -368,6 +391,8 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     const stale = !fresh && fileText ? found.files : NO_FILES;
     return stale.length ? [...list, ...fileResults(stale)] : list;
   }, [full, catalogue, starred, pending, windows, found, indexOn, fileText, extras]);
+  // Rows can shrink under the highlight (a search came back): stay on the list.
+  const selected = sel.query === full ? Math.min(sel.index, Math.max(0, results.length - 1)) : 0;
 
   // A preview of the selected file, a moment after it's selected.
   const current = results[selected];
@@ -405,6 +430,27 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
       return;
     }
     if (!r) return;
+    if (fileText && found.query !== full) {
+      // Enter before the file search came back: look first, so "open budget"
+      // opens the file instead of asking about it.
+      const q = full;
+      void host()
+        .filesSearch(fileText, 8)
+        .catch(() => NO_FILES)
+        .then((files) => {
+          const top = barResults(
+            q,
+            catalogue?.items ?? [],
+            starred,
+            catalogue?.recent ?? [],
+            windows,
+            files,
+            extras,
+          )[0];
+          if (top) void runResult(top, { web, think });
+        });
+      return;
+    }
     if (r.kind === "app") invalidateCatalogue();
     void runResult(r, { web, think });
   };
