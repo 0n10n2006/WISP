@@ -472,14 +472,7 @@ async fn handle_call(
             .expect("confirmations")
             .remove(&id);
         if !approved {
-            report(
-                kind,
-                &summary,
-                &description,
-                "declined",
-                why,
-                false,
-            );
+            report(kind, &summary, &description, "declined", why, false);
             return json!({ "ok": false, "error": "The user declined this action. Don't retry it." });
         }
         confirmed = true;
