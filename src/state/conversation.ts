@@ -331,7 +331,9 @@ export const useConversation = create<ConversationState>((set, get) => ({
         ...m,
         actions: m.actions?.map((a) =>
           a.confirmId === confirmId
-            ? { ...a, confirmId: undefined, status: approved ? "pending" : "declined" }
+            ? // Pending either way: the host's result replaces this note (a
+              // decline that also set "declined" here showed up twice).
+              { ...a, confirmId: undefined, status: "pending" }
             : a,
         ),
       })),

@@ -39,6 +39,22 @@ static SESSION_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 /// A capture is being set up (screens grabbed, not yet a session): a second
 /// start in that moment would hide the notch twice and lose where it was.
 static STARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Wisp hid itself for a "Show me" screenshot.
+static SHOOTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Wisp is out of the way for a capture: the bar losing focus then isn't
+/// the user clicking elsewhere (it mustn't fold up and come back as the
+/// sliver in the picture).
+pub fn hiding(app: &AppHandle) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    STARTING.load(SeqCst)
+        || SHOOTING.load(SeqCst)
+        || app
+            .state::<AppState>()
+            .capture
+            .lock()
+            .is_ok_and(|c| c.is_some())
+}
 /// Overlays stay loaded (hidden) this long after a capture, so the next one
 /// opens instantly; then they're closed to free memory.
 const OVERLAY_KEEP: Duration = Duration::from_secs(120);
@@ -475,12 +491,14 @@ pub async fn screenshot_here(app: &AppHandle) -> Result<Shot> {
     let was_visible = windows::island(app)
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
+    SHOOTING.store(true, std::sync::atomic::Ordering::SeqCst);
     windows::set_island_visible(app, false);
     tokio::time::sleep(Duration::from_millis(180)).await;
     let grabbed = tauri::async_runtime::spawn_blocking(grab_all).await;
     if was_visible {
         windows::set_island_visible(app, true);
     }
+    SHOOTING.store(false, std::sync::atomic::Ordering::SeqCst);
     let monitors = grabbed.map_err(|e| WispError::internal(e.to_string()))??;
     let pick = cursor
         .and_then(|c| {

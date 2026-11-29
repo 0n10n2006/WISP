@@ -137,7 +137,7 @@ pub fn run() {
                 win.on_window_event(move |e| {
                     // Clicking elsewhere lets the UI decide whether to fold away.
                     match e {
-                        WindowEvent::Focused(false) => {
+                        WindowEvent::Focused(false) if !capture::hiding(&h) => {
                             let _ = h.emit_to(windows::ISLAND, "wisp://blur", ());
                         }
                         // Windows rescaled the notch (another monitor's DPI):

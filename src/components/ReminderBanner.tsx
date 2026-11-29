@@ -22,14 +22,18 @@ export function ReminderBanner() {
               <button
                 className="btn btn-small"
                 // The banner goes once it worked; if not, it stays and says so.
+                // A repeating one has already moved to its next time: Done
+                // means done for now, not the end of the series.
                 onClick={() =>
-                  void host()
-                    .taskComplete(t.id, true)
-                    .then(() => {
-                      dismiss(t.id);
-                      toast("Marked done", "success");
-                    })
-                    .catch((e) => toast(toWispError(e).message, "warning"))
+                  t.repeat !== "none"
+                    ? (dismiss(t.id), toast("Done for now", "success"))
+                    : void host()
+                        .taskComplete(t.id, true)
+                        .then(() => {
+                          dismiss(t.id);
+                          toast("Marked done", "success");
+                        })
+                        .catch((e) => toast(toWispError(e).message, "warning"))
                 }
               >
                 <Icon name="check" size={14} /> Done

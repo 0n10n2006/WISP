@@ -54,6 +54,8 @@ fn deliver_due(app: &AppHandle) {
                 .show();
         }
         let _ = app.emit_to(windows::ISLAND, "wisp://reminder-due", &task);
+        // A repeating one moved to its next time: open lists show it.
+        let _ = app.emit("wisp://data-changed", "tasks");
     }
 }
 

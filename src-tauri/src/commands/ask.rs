@@ -456,9 +456,15 @@ async fn handle_call(
             kind: kind.to_string(),
             description: description.clone(),
         });
-        let approved = tokio::select! {
-            _ = cancel.cancelled() => false,
-            r = tokio::time::timeout(CONFIRM_TIMEOUT, rx) => matches!(r, Ok(Ok(true))),
+        // Why it didn't happen matters to the user: they said no, they
+        // pressed Stop, or nobody answered.
+        let (approved, why) = tokio::select! {
+            _ = cancel.cancelled() => (false, "Stopped before it was done."),
+            r = tokio::time::timeout(CONFIRM_TIMEOUT, rx) => match r {
+                Ok(Ok(true)) => (true, ""),
+                Ok(_) => (false, "You chose not to do this."),
+                Err(_) => (false, "Not done: nobody answered in time."),
+            },
         };
         state
             .confirmations
@@ -471,7 +477,7 @@ async fn handle_call(
                 &summary,
                 &description,
                 "declined",
-                "You chose not to do this.",
+                why,
                 false,
             );
             return json!({ "ok": false, "error": "The user declined this action. Don't retry it." });
