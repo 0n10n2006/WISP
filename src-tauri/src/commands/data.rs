@@ -1,3 +1,7 @@
+//! Commands that touch the database or Credential Manager are
+//! `#[tauri::command(async)]`: they run off the main thread, so a slow disk
+//! never freezes Wisp's windows.
+
 use super::CmdResult;
 use crate::state::AppState;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -6,17 +10,17 @@ use wisp_core::settings::Settings;
 use wisp_core::storage::{ActionAudit, DataScope, RequestLog, StorageStats};
 use wisp_core::WispError;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn history_list(state: State<'_, AppState>, limit: Option<u32>) -> CmdResult<Vec<RequestLog>> {
     state.db.list_requests(limit.unwrap_or(200))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn actions_list(state: State<'_, AppState>, limit: Option<u32>) -> CmdResult<Vec<ActionAudit>> {
     state.db.list_actions(limit.unwrap_or(200))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn data_stats(state: State<'_, AppState>) -> CmdResult<StorageStats> {
     state.db.stats()
 }
@@ -129,13 +133,13 @@ fn report(app: &AppHandle, state: &AppState) -> CmdResult<String> {
 }
 
 /// Preview of exactly what an export would contain.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_report(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
     report(&app, &state)
 }
 
 /// Write the report to the Downloads folder. Only called after the user confirms.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_save(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
     let body = report(&app, &state)?;
     let dir = app

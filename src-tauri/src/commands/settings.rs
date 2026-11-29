@@ -1,3 +1,7 @@
+//! Commands that touch the database or Credential Manager are
+//! `#[tauri::command(async)]`: they run off the main thread, so a slow disk
+//! never freezes Wisp's windows.
+
 use super::CmdResult;
 use crate::state::{AppState, ShortcutIssue};
 use crate::{shortcuts, windows};
@@ -146,7 +150,7 @@ pub(crate) fn commit(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -155,7 +159,7 @@ pub fn update_settings(
     commit(&app, &state, |s| s.patched(&patch))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reset_shortcuts(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsSnapshot> {
     commit(&app, &state, |s| {
         Ok(Settings {
@@ -165,7 +169,7 @@ pub fn reset_shortcuts(app: AppHandle, state: State<'_, AppState>) -> CmdResult<
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsSnapshot> {
     commit(&app, &state, |s| {
         Ok(Settings {
@@ -175,7 +179,7 @@ pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<S
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_api_key(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -187,7 +191,7 @@ pub fn set_api_key(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_api_key(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsSnapshot> {
     state.secrets.delete()?;
     let snap = snapshot(&app, &state);
@@ -248,7 +252,7 @@ pub async fn test_openrouter_key(
     Ok(models)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_openrouter_key(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -260,7 +264,7 @@ pub fn set_openrouter_key(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_openrouter_key(
     app: AppHandle,
     state: State<'_, AppState>,

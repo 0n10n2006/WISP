@@ -16,8 +16,9 @@ use wisp_core::files::{self, Entry, FileHit, FileIndex, Root};
 use wisp_core::storage::ActionAudit;
 use wisp_core::{Result, WispError};
 
-/// A full pass this often, in case the watcher missed something.
-const FULL_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// The watcher keeps the index current; a full walk only catches what it
+/// missed (Wisp closed, notices dropped).
+const FULL_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// A big unzip or sync can overflow the watcher again and again: at most one
 /// catch-up walk this often.
 const OVERFLOW_GAP: Duration = Duration::from_secs(10 * 60);

@@ -1,5 +1,9 @@
 //! Dashboard tabs: controls, stats, clipboard history, launcher, power,
 //! wallpaper, weather and speed test. Every input is typed and validated.
+//!
+//! Commands that touch the database or Credential Manager are
+//! `#[tauri::command(async)]`: they run off the main thread, so a slow disk
+//! never freezes Wisp's windows.
 
 use super::CmdResult;
 use crate::power::PowerAction;
@@ -107,18 +111,30 @@ pub async fn weather_get(state: State<'_, AppState>) -> CmdResult<Option<Weather
     let Some(place) = state.settings().weather_place else {
         return Ok(None);
     };
-    net::forecast(net::FORECAST_BASE, &place).await.map(Some)
+    // The dashboard opens often; the forecast changes slowly. Kept 15 min
+    // per place.
+    type Cached = Option<((f64, f64), std::time::Instant, Weather)>;
+    static LAST: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    let key = (place.latitude, place.longitude);
+    if let Some((k, at, w)) = LAST.lock().expect("weather").as_ref() {
+        if *k == key && at.elapsed() < std::time::Duration::from_secs(15 * 60) {
+            return Ok(Some(w.clone()));
+        }
+    }
+    let w = net::forecast(net::FORECAST_BASE, &place).await?;
+    *LAST.lock().expect("weather") = Some((key, std::time::Instant::now(), w.clone()));
+    Ok(Some(w))
 }
 
 // ---- Clipboard history -----------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clips_list(state: State<'_, AppState>, kind: Option<String>) -> CmdResult<Vec<ClipEntry>> {
     let kind = kind.filter(|k| k == "text" || k == "link");
     state.db.list_clips(kind.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clip_pin(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -130,14 +146,14 @@ pub fn clip_pin(
     Ok(ok)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clip_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
     let ok = state.db.delete_clip(&id)?;
     let _ = app.emit("wisp://data-changed", "clipboard");
     Ok(ok)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clips_clear(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -398,12 +414,12 @@ pub fn agent_cancel(app: AppHandle, id: String) {
     crate::agents::cancel(&app, &id);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agents_list(state: State<'_, AppState>) -> CmdResult<Vec<AgentJob>> {
     state.db.list_jobs(30)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
     // A job still running stops first (it would keep using quota).
     crate::agents::cancel(&app, &id);

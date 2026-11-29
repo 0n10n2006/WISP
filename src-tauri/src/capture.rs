@@ -247,7 +247,8 @@ fn encode_previews(monitors: &[CapturedMonitor]) -> Vec<Vec<u8>> {
             .iter()
             .map(|m| {
                 scope.spawn(move || {
-                    let rgb = DynamicImage::ImageRgba8(m.image.clone()).to_rgb8();
+                    // Straight from the captured pixels (no copy of the frame).
+                    let rgb: image::RgbImage = image::buffer::ConvertBuffer::convert(&m.image);
                     let mut out = Vec::new();
                     // High quality: the frozen screen should look just like
                     // the live one underneath.

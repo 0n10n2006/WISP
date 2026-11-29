@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use wisp_core::browsers::{self, Indexed, Page};
 
 /// History is read again when it's older than this.
-const FRESH_FOR: Duration = Duration::from_secs(60);
+const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,9 +157,24 @@ impl Browsers {
         pages
     }
 
-    pub fn search(&self, query: &str, limit: usize) -> Vec<Page> {
+    /// Search history and bookmarks. What's known is used straight away;
+    /// when it's old, it's read again in the background for next time
+    /// (copying a browser's history can take a moment).
+    pub fn search(&self, app: &tauri::AppHandle, query: &str, limit: usize) -> Vec<Page> {
         let now = chrono::Utc::now().timestamp_millis();
-        browsers::search(&self.pages(), query, limit, now)
+        let pages = match (self.cached(true), self.cached(false)) {
+            (Some(fresh), _) => fresh,
+            (None, Some(stale)) => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    use tauri::Manager;
+                    let _ = app.state::<crate::state::AppState>().browsers.pages();
+                });
+                stale
+            }
+            (None, None) => self.pages(),
+        };
+        browsers::search(&pages, query, limit, now)
     }
 
     /// A page from the last search's data, by id.

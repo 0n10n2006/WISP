@@ -417,6 +417,9 @@ impl Db {
         let existed = path.exists();
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Safe with WAL (a crash can lose the last moment, never corrupt),
+        // and each write no longer waits for the disk.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         let version: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let mut backup_path = None;
         if existed && (version as usize) < MIGRATIONS.len() {

@@ -103,7 +103,7 @@ pub async fn browser_search(
     let limit = limit.unwrap_or(6).min(30) as usize;
     join(
         tauri::async_runtime::spawn_blocking(move || {
-            app.state::<AppState>().browsers.search(&query, limit)
+            app.state::<AppState>().browsers.search(&app, &query, limit)
         })
         .await,
     )
