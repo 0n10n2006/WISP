@@ -87,6 +87,10 @@ pub fn installed() -> Vec<String> {
 impl Browsers {
     /// History and bookmarks of every profile, read again if stale.
     fn pages(&self) -> Arc<Vec<Indexed>> {
+        // Fresh history needs no look at the disk (this runs per keystroke).
+        if let Some(pages) = self.cached(true) {
+            return pages;
+        }
         self.pages_with(&profiles(), browsers::read_profile)
     }
 

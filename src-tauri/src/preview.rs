@@ -92,19 +92,30 @@ fn shell_thumbnail(path: &Path) -> Option<String> {
     };
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::{
-        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
-        SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT,
+        SIIGBF_THUMBNAILONLY,
     };
     unsafe {
-        // Thumbnail handlers expect a single-threaded apartment.
-        let inited = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        // Thumbnail handlers expect a single-threaded apartment. A pool
+        // thread already in the multithreaded one (speech, UI Automation)
+        // can't switch, so the work goes to a thread of its own.
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if hr == windows::Win32::Foundation::RPC_E_CHANGED_MODE {
+            let path = path.to_path_buf();
+            return std::thread::spawn(move || shell_thumbnail(&path))
+                .join()
+                .ok()
+                .flatten();
+        }
+        let inited = hr.is_ok();
         let result = (|| {
             let factory: IShellItemImageFactory =
                 SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).ok()?;
             let bmp = factory
                 .GetImage(
                     SIZE { cx: 320, cy: 320 },
-                    SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY,
+                    // Windows scales a bigger cached thumbnail down to fit.
+                    SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY,
                 )
                 .ok()?;
             let mut bm = BITMAP::default();
@@ -115,7 +126,11 @@ fn shell_thumbnail(path: &Path) -> Option<String> {
             );
             let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
             let ok_size = got != 0 && w > 0 && h > 0 && w <= 1024 && h <= 1024;
-            let mut buf = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
+            let mut buf = if ok_size {
+                vec![0u8; (w * h * 4) as usize]
+            } else {
+                Vec::new()
+            };
             let mut info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,

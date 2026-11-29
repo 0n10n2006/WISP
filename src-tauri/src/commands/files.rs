@@ -78,26 +78,28 @@ pub async fn files_folder_add(app: AppHandle) -> CmdResult<FilesStatus> {
         return Err(WispError::invalid("Choose a folder on this PC."));
     }
     let state = app.state::<AppState>();
-    let mut s = state.settings();
-    if !s
-        .index_folders
-        .iter()
-        .any(|f| f.eq_ignore_ascii_case(&folder))
-    {
-        if s.index_folders.len() >= MAX_USER_FOLDERS {
-            return Err(WispError::invalid("Up to 20 extra folders."));
+    super::settings::commit(&app, &state, |mut s| {
+        if !s
+            .index_folders
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(&folder))
+        {
+            if s.index_folders.len() >= MAX_USER_FOLDERS {
+                return Err(WispError::invalid("Up to 20 extra folders."));
+            }
+            s.index_folders.push(folder);
         }
-        s.index_folders.push(folder);
-    }
-    super::settings::commit(&app, &state, s)?;
+        Ok(s)
+    })?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub fn files_folder_remove(app: AppHandle, folder: String) -> CmdResult<FilesStatus> {
     let state = app.state::<AppState>();
-    let mut s = state.settings();
-    s.index_folders.retain(|f| f != &folder);
-    super::settings::commit(&app, &state, s)?;
+    super::settings::commit(&app, &state, |mut s| {
+        s.index_folders.retain(|f| f != &folder);
+        Ok(s)
+    })?;
     Ok(status(&app))
 }

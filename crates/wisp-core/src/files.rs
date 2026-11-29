@@ -100,6 +100,24 @@ const BLOCKED_EXTS: &[&str] = &[
     "xll",
     "xbap",
     "sh",
+    // Script components and installers that run when opened.
+    "wsc",
+    "sct",
+    "jnlp",
+    "appinstaller",
+    "msh",
+    "msh1",
+    "msh2",
+    "mshxml",
+    "ps2",
+    "psc1",
+    "cdxml",
+    "vsto",
+    // Disk images mount on open, and what's inside escapes download checks.
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,7 +205,7 @@ pub fn kind_for(ext: &str, is_dir: bool) -> FileKind {
         }
         "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "wma" | "opus" | "aiff" | "mid"
         | "midi" => FileKind::Audio,
-        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "tgz" | "iso" => FileKind::Archive,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "tgz" => FileKind::Archive,
         _ => FileKind::Other,
     }
 }
@@ -691,12 +709,14 @@ impl FileIndex {
             let tx = c.transaction()?;
             {
                 // Name and folder follow from the path, so an existing row
-                // only ever changes size and date (and the FTS row stays).
+                // only changes size, date and which indexed root it's under
+                // (the FTS row, name and folder, stays).
                 let mut stmt = tx.prepare_cached(
                     "INSERT INTO files (path, name, folder, root, kind, size, modified, seen)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                      ON CONFLICT(path) DO UPDATE SET size = excluded.size,
-                        modified = excluded.modified, seen = excluded.seen",
+                        modified = excluded.modified, seen = excluded.seen,
+                        root = excluded.root",
                 )?;
                 for e in entries {
                     stmt.execute(params![
@@ -718,11 +738,14 @@ impl FileIndex {
     /// Forget `path` and everything below it.
     pub fn remove(&self, path: &str) -> Result<u64> {
         let sep = if path.contains('\\') { '\\' } else { '/' };
-        let below = format!("{}{sep}%", like_escape(path));
+        // A range on the indexed path ("dir\\" up to "dir]", the next
+        // character after the separator), not LIKE, which scans every row.
+        let from = format!("{path}{sep}");
+        let to = format!("{path}{}", char::from(sep as u8 + 1));
         self.with(|c| {
             c.execute(
-                "DELETE FROM files WHERE path = ?1 OR path LIKE ?2 ESCAPE '^'",
-                params![path, below],
+                "DELETE FROM files WHERE path = ?1 OR (path >= ?2 AND path < ?3)",
+                params![path, from, to],
             )
             .map(|n| n as u64)
         })
@@ -921,10 +944,6 @@ pub fn near_prefix(word: &str, name: &str) -> bool {
         .into_iter()
         .filter(|&len| len > 0 && len <= n.len())
         .any(|len| edit_distance(&w, &n[..len]) <= 1)
-}
-
-fn like_escape(s: &str) -> String {
-    s.replace('^', "^^").replace('%', "^%").replace('_', "^_")
 }
 
 /// Whether `path` lies inside one of `roots` (component-wise, any case).

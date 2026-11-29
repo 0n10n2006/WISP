@@ -325,10 +325,11 @@ pub async fn wallpaper_info(state: State<'_, AppState>) -> CmdResult<WallpaperIn
 /// Preview of a recent wallpaper (only paths Wisp itself set are readable).
 #[tauri::command]
 pub async fn wallpaper_thumb(state: State<'_, AppState>, path: String) -> CmdResult<String> {
-    if !super::personalize::known_wallpaper(&state, &path) {
-        return Err(WispError::invalid("Unknown wallpaper"));
-    }
+    let settings = state.settings();
     blocking(move || {
+        if !super::personalize::known_wallpaper(&settings, &path) {
+            return Err(WispError::invalid("Unknown wallpaper"));
+        }
         crate::wallpaper::validate(&path)?;
         crate::wallpaper::cached_thumbnail(&path)
     })
@@ -338,9 +339,11 @@ pub async fn wallpaper_thumb(state: State<'_, AppState>, path: String) -> CmdRes
 fn remember_wallpaper(app: &AppHandle, path: &str) -> CmdResult<()> {
     use tauri::Manager;
     let state = app.state::<AppState>();
-    let mut s = state.settings();
-    s.recent_wallpapers = crate::wallpaper::push_recent(&s.recent_wallpapers, path);
-    super::settings::commit(app, &state, s).map(|_| ())
+    super::settings::commit(app, &state, |mut s| {
+        s.recent_wallpapers = crate::wallpaper::push_recent(&s.recent_wallpapers, path);
+        Ok(s)
+    })
+    .map(|_| ())
 }
 
 /// Ask the user to choose an image, then set it as the wallpaper.
@@ -371,11 +374,15 @@ pub async fn wallpaper_pick(app: AppHandle) -> CmdResult<Option<String>> {
 #[tauri::command]
 pub async fn wallpaper_set(app: AppHandle, path: String) -> CmdResult<()> {
     use tauri::Manager;
-    if !super::personalize::known_wallpaper(&app.state::<AppState>(), &path) {
-        return Err(WispError::invalid("Choose the image again with Browse"));
-    }
+    let settings = app.state::<AppState>().settings();
     let p = path.clone();
-    blocking(move || crate::wallpaper::set(&p)).await?;
+    blocking(move || {
+        if !super::personalize::known_wallpaper(&settings, &p) {
+            return Err(WispError::invalid("Choose the image again with Browse"));
+        }
+        crate::wallpaper::set(&p)
+    })
+    .await?;
     remember_wallpaper(&app, &path)
 }
 

@@ -121,14 +121,23 @@ pub fn apply(app: &AppHandle, old: &Settings, new: &Settings) {
     }
 }
 
+/// Change the settings: `change` gets them as they are now and returns the
+/// new ones. Changes happen one at a time (from any thread), so two never
+/// start from the same settings and one get lost.
 pub(crate) fn commit(
     app: &AppHandle,
     state: &AppState,
-    new: Settings,
+    change: impl FnOnce(Settings) -> CmdResult<Settings>,
 ) -> CmdResult<SettingsSnapshot> {
-    let old = state.settings();
-    state.settings_store.save(&new)?;
-    *state.settings.lock().expect("settings") = new.clone();
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let (old, new) = {
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let old = state.settings();
+        let new = change(old.clone())?;
+        state.settings_store.save(&new)?;
+        *state.settings.lock().expect("settings") = new.clone();
+        (old, new)
+    };
     apply(app, &old, &new);
     let snap = snapshot(app, state);
     let _ = app.emit("wisp://settings", &snap);
@@ -141,26 +150,27 @@ pub fn update_settings(
     state: State<'_, AppState>,
     patch: serde_json::Value,
 ) -> CmdResult<SettingsSnapshot> {
-    let new = state.settings().patched(&patch)?;
-    commit(&app, &state, new)
+    commit(&app, &state, |s| s.patched(&patch))
 }
 
 #[tauri::command]
 pub fn reset_shortcuts(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsSnapshot> {
-    let new = Settings {
-        global_shortcuts: Shortcuts::default(),
-        ..state.settings()
-    };
-    commit(&app, &state, new)
+    commit(&app, &state, |s| {
+        Ok(Settings {
+            global_shortcuts: Shortcuts::default(),
+            ..s
+        })
+    })
 }
 
 #[tauri::command]
 pub fn reset_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsSnapshot> {
-    let new = Settings {
-        onboarding_complete: state.settings().onboarding_complete,
-        ..Settings::default()
-    };
-    commit(&app, &state, new)
+    commit(&app, &state, |s| {
+        Ok(Settings {
+            onboarding_complete: s.onboarding_complete,
+            ..Settings::default()
+        })
+    })
 }
 
 #[tauri::command]

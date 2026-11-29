@@ -115,7 +115,9 @@ mod imp {
         {
             return;
         }
-        if let Ok(mut d) = detector().try_lock() {
+        // Wait for the lock (the timer holds it only briefly): a key-up that
+        // was dropped would leave the chord "held" for good.
+        if let Ok(mut d) = detector().lock() {
             let was = d.candidate();
             let event = d.key(classify(vk), down, Instant::now());
             // A Win-key chord just went down: tell Windows the Win key is

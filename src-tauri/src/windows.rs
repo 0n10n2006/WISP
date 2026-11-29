@@ -315,12 +315,13 @@ pub fn summon_island(app: &AppHandle) {
 /// setting, so the Settings window and the UI stay in sync.
 pub fn set_tucked(app: &AppHandle, tucked: bool) {
     let state = app.state::<AppState>();
-    let mut s = state.settings();
-    if s.tucked == tucked {
+    if state.settings().tucked == tucked {
         return;
     }
-    s.tucked = tucked;
-    let _ = crate::commands::settings::commit(app, &state, s);
+    let _ = crate::commands::settings::commit(app, &state, |mut s| {
+        s.tucked = tucked;
+        Ok(s)
+    });
 }
 
 pub fn open_settings(app: &AppHandle, tab: Option<String>) {

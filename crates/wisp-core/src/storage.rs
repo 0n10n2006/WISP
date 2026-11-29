@@ -248,32 +248,47 @@ impl Repeat {
 }
 
 /// The first occurrence strictly after `now`, stepping from `due`.
-/// Weekdays are judged in the user's local `offset`.
-pub fn next_occurrence(
+/// Steps are taken on the user's local calendar in `tz`, so a 09:00 reminder
+/// stays at 09:00 across daylight-saving changes; weekdays are local too.
+pub fn next_occurrence<Tz: chrono::TimeZone>(
     due: DateTime<Utc>,
     repeat: Repeat,
     now: DateTime<Utc>,
-    offset: chrono::FixedOffset,
+    tz: &Tz,
 ) -> Option<DateTime<Utc>> {
     use chrono::{Datelike, Duration, Weekday};
-    let step = match repeat {
+    let days = match repeat {
         Repeat::None => return None,
-        Repeat::Daily | Repeat::Weekdays => Duration::days(1),
-        Repeat::Weekly => Duration::days(7),
+        Repeat::Daily | Repeat::Weekdays => 1,
+        Repeat::Weekly => 7,
     };
-    let mut next = due;
-    for _ in 0..4000 {
-        next += step;
-        if repeat == Repeat::Weekdays
-            && matches!(
-                next.with_timezone(&offset).weekday(),
-                Weekday::Sat | Weekday::Sun
-            )
-        {
+    let start = due.with_timezone(tz).naive_local();
+    let time = start.time();
+    let mut date = start.date();
+    // Jump to just before today (Wisp may have been off for years), keeping
+    // the weekday for weekly repeats.
+    let today = now.with_timezone(tz).date_naive();
+    let behind = (today - date).num_days() / days - 1;
+    if behind > 0 {
+        date += Duration::days(behind * days);
+    }
+    for _ in 0..30 {
+        date += Duration::days(days);
+        if repeat == Repeat::Weekdays && matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
             continue;
         }
-        if next > now {
-            return Some(next);
+        let local = date.and_time(time);
+        // A time skipped by the clock going forward happens an hour later.
+        let at = tz
+            .from_local_datetime(&local)
+            .earliest()
+            .or_else(|| {
+                tz.from_local_datetime(&(local + Duration::hours(1)))
+                    .earliest()
+            })?
+            .with_timezone(&Utc);
+        if at > now {
+            return Some(at);
         }
     }
     None
@@ -402,6 +417,11 @@ impl Db {
         let mut backup_path = None;
         if existed && (version as usize) < MIGRATIONS.len() {
             let bak = path.with_extension(format!("v{version}.bak"));
+            // A backup left by an earlier try that didn't finish: VACUUM INTO
+            // refuses to overwrite, so replace it with today's copy.
+            if bak.exists() {
+                std::fs::remove_file(&bak)?;
+            }
             conn.execute("VACUUM INTO ?1", params![bak.to_string_lossy()])?;
             backup_path = Some(bak);
         }
@@ -737,19 +757,19 @@ impl Db {
     /// Record that a reminder fired. Repeating reminders move to their next
     /// occurrence instead, so they fire again.
     pub fn mark_notified(&self, id: &str) -> Result<()> {
-        self.mark_notified_at(id, now(), *chrono::Local::now().offset())
+        self.mark_notified_at(id, now(), &chrono::Local)
     }
 
-    pub fn mark_notified_at(
+    pub fn mark_notified_at<Tz: chrono::TimeZone>(
         &self,
         id: &str,
         at: DateTime<Utc>,
-        offset: chrono::FixedOffset,
+        tz: &Tz,
     ) -> Result<()> {
         let task = self.require_task(id)?;
         let next = task
             .due_at
-            .and_then(|d| next_occurrence(d, task.repeat, at, offset));
+            .and_then(|d| next_occurrence(d, task.repeat, at, tz));
         self.with(|c| {
             match next {
                 Some(n) => c.execute(
@@ -1210,23 +1230,34 @@ mod v2_tests {
         // Friday 2026-10-23 09:00 UTC
         let fri = Utc.with_ymd_and_hms(2026, 10, 23, 9, 0, 0).unwrap();
         let after = fri + Duration::minutes(1);
-        assert_eq!(next_occurrence(fri, Repeat::None, after, utc), None);
+        assert_eq!(next_occurrence(fri, Repeat::None, after, &utc), None);
         assert_eq!(
-            next_occurrence(fri, Repeat::Daily, after, utc),
+            next_occurrence(fri, Repeat::Daily, after, &utc),
             Some(fri + Duration::days(1))
         );
         assert_eq!(
-            next_occurrence(fri, Repeat::Weekly, after, utc),
+            next_occurrence(fri, Repeat::Weekly, after, &utc),
             Some(fri + Duration::days(7))
         );
         // Weekdays skip Saturday and Sunday → Monday.
         assert_eq!(
-            next_occurrence(fri, Repeat::Weekdays, after, utc),
+            next_occurrence(fri, Repeat::Weekdays, after, &utc),
             Some(fri + Duration::days(3))
         );
         // Catches up if Wisp was off for days.
         let later = fri + Duration::days(10);
-        assert!(next_occurrence(fri, Repeat::Daily, later, utc).unwrap() > later);
+        assert!(next_occurrence(fri, Repeat::Daily, later, &utc).unwrap() > later);
+        // Even after years away, at the same time of day and weekday.
+        let years = fri + Duration::days(365 * 15 + 3);
+        let n = next_occurrence(fri, Repeat::Weekly, years, &utc).unwrap();
+        assert!(n > years && n - years <= Duration::days(7));
+        assert_eq!((n - fri).num_seconds() % (7 * 86_400), 0);
+        let n = next_occurrence(fri, Repeat::Weekdays, years, &utc).unwrap();
+        assert!(n - years <= Duration::days(3));
+        // Local time is kept in the user's zone (here UTC+2).
+        let cest = FixedOffset::east_opt(2 * 3600).unwrap();
+        let n = next_occurrence(fri, Repeat::Daily, after, &cest).unwrap();
+        assert_eq!(n.with_timezone(&cest).format("%H:%M").to_string(), "11:00");
     }
 
     #[test]
@@ -1247,7 +1278,7 @@ mod v2_tests {
         d.mark_notified_at(
             &t.id,
             due + Duration::seconds(1),
-            FixedOffset::east_opt(0).unwrap(),
+            &FixedOffset::east_opt(0).unwrap(),
         )
         .unwrap();
         let t2 = d.get_task(&t.id).unwrap().unwrap();

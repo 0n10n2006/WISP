@@ -19,7 +19,7 @@ mod imp {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
         QUNS_RUNNING_D3D_FULL_SCREEN,
@@ -27,10 +27,10 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, EnumWindows, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindow,
         GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SetForegroundWindow, ShowWindow, TranslateMessage,
+        IsWindowVisible, IsZoomed, SetForegroundWindow, ShowWindow, TranslateMessage,
         EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-        GWL_EXSTYLE, GW_OWNER, MSG, OBJID_WINDOW, SW_RESTORE, WINEVENT_OUTOFCONTEXT,
-        WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GWL_STYLE, GW_OWNER, MSG, OBJID_WINDOW, SW_RESTORE, WINEVENT_OUTOFCONTEXT,
+        WS_CAPTION, WS_EX_TOOLWINDOW,
     };
     use wisp_core::screen::BusyState;
 
@@ -162,7 +162,12 @@ mod imp {
             None => true,
         };
         let mut r = RECT::default();
-        let fullscreen = unsafe { GetWindowRect(fg, &mut r) }.is_ok()
+        // A maximised window with a title bar isn't full screen, even when
+        // it covers the monitor (taskbar set to auto-hide).
+        let style = unsafe { GetWindowLongPtrW(fg, GWL_STYLE) } as u32;
+        let maximised = unsafe { IsZoomed(fg) }.as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
+        let fullscreen = !maximised
+            && unsafe { GetWindowRect(fg, &mut r) }.is_ok()
             && !unsafe { IsIconic(fg) }.as_bool()
             && monitor_rect(fg_mon).is_some_and(|m| {
                 r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
@@ -247,6 +252,38 @@ mod imp {
 
     static NOTIFY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
+    thread_local! {
+        /// The size/position hook, on the foreground app's process only:
+        /// one for every process would wake Wisp for every mouse move.
+        static MOVES: std::cell::Cell<Option<(HWINEVENTHOOK, u32)>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// Watch size and position changes of the app in front (on the hook
+    /// thread, which receives the events).
+    unsafe fn follow_foreground() {
+        let pid = pid_of(unsafe { GetForegroundWindow() });
+        let current = MOVES.with(|m| m.get());
+        if current.is_some_and(|(_, p)| p == pid) {
+            return;
+        }
+        if let Some((hook, _)) = current {
+            let _ = unsafe { UnhookWinEvent(hook) };
+        }
+        let hook = (pid != 0 && pid != std::process::id()).then(|| unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_event),
+                pid,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        });
+        MOVES.with(|m| m.set(hook.filter(|h| !h.is_invalid()).map(|h| (h, pid))));
+    }
+
     unsafe extern "system" fn on_event(
         _hook: HWINEVENTHOOK,
         event: u32,
@@ -256,6 +293,9 @@ mod imp {
         _thread: u32,
         _time: u32,
     ) {
+        if event == EVENT_SYSTEM_FOREGROUND {
+            unsafe { follow_foreground() };
+        }
         // Size/position changes only matter for the window in front.
         if event == EVENT_OBJECT_LOCATIONCHANGE
             && (id_object != OBJID_WINDOW.0 || unsafe { GetForegroundWindow() } != h)
@@ -295,15 +335,7 @@ mod imp {
                     0,
                     flags,
                 );
-                SetWinEventHook(
-                    EVENT_OBJECT_LOCATIONCHANGE,
-                    EVENT_OBJECT_LOCATIONCHANGE,
-                    None,
-                    Some(on_event),
-                    0,
-                    0,
-                    flags,
-                );
+                follow_foreground();
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);

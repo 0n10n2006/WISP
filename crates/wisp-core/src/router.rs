@@ -188,6 +188,27 @@ const ACTION_WORDS: &[&str] = &[
     "create",
     "delete",
     "move",
+    // Finding things on the PC.
+    "find",
+    "search",
+    "where",
+    "locate",
+    "file",
+    "files",
+    "folder",
+    "downloads",
+    // Windows settings in everyday words.
+    "dark",
+    "light",
+    "night",
+    "dim",
+    "wifi",
+    "bluetooth",
+    "battery",
+    "quit",
+    "minimize",
+    "maximise",
+    "maximize",
 ];
 
 /// Prompts that are obviously light work on supplied text.
@@ -239,9 +260,12 @@ pub fn classify(req: &AskRequest) -> Task {
     if actionable || req.think {
         return Task::Actions;
     }
+    // Being short only makes a question "simple" when it can't need a tool:
+    // simple work may go to a model without any (and before the chosen one).
+    let short = !req.enable_tools && lower.chars().count() <= SIMPLE_MAX_CHARS;
     if req.context_kind == ContextKind::Clipboard
         || SIMPLE_WORDS.iter().any(|w| lower.contains(w))
-        || lower.chars().count() <= SIMPLE_MAX_CHARS
+        || short
     {
         return Task::Simple;
     }
@@ -770,7 +794,17 @@ mod tests {
             }),
             Task::Actions
         );
-        assert_eq!(classify(&ask("why is the sky blue?")), Task::Simple);
+        // Short isn't simple when tools are on: it may need one.
+        assert_eq!(classify(&ask("why is the sky blue?")), Task::Chat);
+        assert_eq!(classify(&ask("where is my resume pdf")), Task::Actions);
+        assert_eq!(classify(&ask("make it dark mode")), Task::Actions);
+        assert_eq!(
+            classify(&AskRequest {
+                enable_tools: false,
+                ..ask("why is the sky blue?")
+            }),
+            Task::Simple
+        );
         assert_eq!(
             classify(&AskRequest {
                 context_kind: ContextKind::Clipboard,

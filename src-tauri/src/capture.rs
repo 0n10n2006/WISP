@@ -14,8 +14,8 @@ use tauri::{
     WebviewWindowBuilder,
 };
 use wisp_core::capture::{
-    fit_within, lasso_bounds, parse_highlights, point_in_polygon, polygon_in_crop, to_pixels,
-    Highlight, Point, SelectionRect, MAX_SEND_SIDE,
+    fit_within, lasso_bounds, parse_highlights, polygon_in_crop, to_pixels, Highlight, Point,
+    SelectionRect, MAX_SEND_SIDE,
 };
 use wisp_core::{ErrorCode, Result, WispError};
 
@@ -36,6 +36,9 @@ pub struct CaptureSession {
 /// Bumped on every capture; an overlay that never reports ready is shown
 /// anyway after a moment, and idle overlays are closed after a while.
 static SESSION_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A capture is being set up (screens grabbed, not yet a session): a second
+/// start in that moment would hide the notch twice and lose where it was.
+static STARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Overlays stay loaded (hidden) this long after a capture, so the next one
 /// opens instantly; then they're closed to free memory.
 const OVERLAY_KEEP: Duration = Duration::from_secs(120);
@@ -77,7 +80,9 @@ pub fn start(app: &AppHandle) {
         );
         return;
     }
-    if state.capture.lock().expect("capture").is_some() {
+    if state.capture.lock().expect("capture").is_some()
+        || STARTING.swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
         return;
     }
     let island_was_visible = windows::island(app)
@@ -131,6 +136,7 @@ pub fn start(app: &AppHandle) {
             previews,
             island_was_visible,
         });
+        STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
         for (i, (x, y, w, h)) in geometry.into_iter().enumerate() {
             let label = format!("{OVERLAY_PREFIX}{i}");
             let win = match app.get_webview_window(&label) {
@@ -241,6 +247,7 @@ fn encode_previews(monitors: &[CapturedMonitor]) -> Vec<Vec<u8>> {
 }
 
 fn fail_start(app: &AppHandle, island_was_visible: bool, err: WispError) {
+    STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
     if island_was_visible {
         windows::set_island_visible(app, true);
     }
@@ -355,7 +362,7 @@ pub fn select_lasso(
     view_height: f64,
 ) -> Result<()> {
     let state = app.state::<AppState>();
-    let crop = {
+    let (mut crop, poly) = {
         let guard = state.capture.lock().expect("capture");
         let session = guard
             .as_ref()
@@ -368,11 +375,11 @@ pub fn select_lasso(
         let (iw, ih) = (mon.image.width(), mon.image.height());
         let r = to_pixels(&sel, iw, ih)?;
         let poly = polygon_in_crop(points, &sel, iw, ih, r);
-        let mut crop =
-            image::imageops::crop_imm(&mon.image, r.x, r.y, r.width, r.height).to_image();
-        mask_outside(&mut crop, &poly);
-        crop
+        let crop = image::imageops::crop_imm(&mon.image, r.x, r.y, r.width, r.height).to_image();
+        (crop, poly)
     };
+    // Masking happens after the lock is let go (the overlay needs it).
+    mask_outside(&mut crop, &poly);
     finish(app, crop)
 }
 
@@ -381,10 +388,35 @@ pub fn mask_outside(img: &mut RgbaImage, poly: &[(f64, f64)]) {
     if poly.len() < 3 {
         return;
     }
-    for (x, y, p) in img.enumerate_pixels_mut() {
-        if !point_in_polygon(x as f64 + 0.5, y as f64 + 0.5, poly) {
-            for c in p.0.iter_mut().take(3) {
-                *c = (*c as f32 * 0.22) as u8;
+    // One row at a time: where the outline crosses the row's middle, and
+    // inside is between pairs of crossings (even-odd, like point_in_polygon).
+    // Rows × points, not pixels × points.
+    let width = img.width();
+    let mut crossings: Vec<f64> = Vec::with_capacity(poly.len());
+    for y in 0..img.height() {
+        let cy = y as f64 + 0.5;
+        crossings.clear();
+        for (i, &(x1, y1)) in poly.iter().enumerate() {
+            let (x2, y2) = poly[(i + 1) % poly.len()];
+            if (y1 > cy) != (y2 > cy) {
+                crossings.push(x1 + (cy - y1) / (y2 - y1) * (x2 - x1));
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        let mut inside = crossings.as_chunks::<2>().0.iter().peekable();
+        for x in 0..width {
+            let cx = x as f64 + 0.5;
+            while inside.peek().is_some_and(|span| span[1] <= cx) {
+                inside.next();
+            }
+            let within = inside
+                .peek()
+                .is_some_and(|span| span[0] <= cx && cx < span[1]);
+            if !within {
+                let p = img.get_pixel_mut(x, y);
+                for c in p.0.iter_mut().take(3) {
+                    *c = (*c as f32 * 0.22) as u8;
+                }
             }
         }
     }
@@ -564,5 +596,26 @@ mod tests {
         assert_eq!(img.get_pixel(1, 1).0[0], 200);
         assert!(img.get_pixel(9, 9).0[0] < 50);
         assert_eq!(img.get_pixel(9, 9).0[3], 255);
+    }
+
+    #[test]
+    fn lasso_mask_matches_the_point_test_for_a_wiggly_shape() {
+        let (w, h) = (60u32, 40u32);
+        let star: Vec<(f64, f64)> = (0..14)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / 14.0;
+                let r = if i % 2 == 0 { 19.0 } else { 7.5 };
+                (30.0 + r * 1.4 * a.cos(), 20.0 + r * a.sin())
+            })
+            .collect();
+        let mut img = RgbaImage::from_pixel(w, h, image::Rgba([200, 200, 200, 255]));
+        mask_outside(&mut img, &star);
+        for y in 0..h {
+            for x in 0..w {
+                let inside =
+                    wisp_core::capture::point_in_polygon(x as f64 + 0.5, y as f64 + 0.5, &star);
+                assert_eq!(img.get_pixel(x, y).0[0] == 200, inside, "({x}, {y})");
+            }
+        }
     }
 }

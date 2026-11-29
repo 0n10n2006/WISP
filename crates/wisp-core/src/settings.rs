@@ -549,7 +549,49 @@ impl Settings {
         Ok(s)
     }
 
-    /// Apply a JSON merge-patch (shallow per top-level key, deep for objects).
+    /// These settings validated, with any setting that fails on its own put
+    /// back to its default (and bad entries dropped from lists). None if
+    /// even that doesn't validate.
+    pub fn repaired(&self) -> Option<Self> {
+        if let Ok(s) = self.validated() {
+            return Some(s);
+        }
+        let defaults = serde_json::to_value(Settings::default()).ok()?;
+        let serde_json::Value::Object(mut mine) = serde_json::to_value(self).ok()? else {
+            return None;
+        };
+        // Whether the defaults with just this one value of the user's pass.
+        let passes = |key: &str, value: &serde_json::Value| {
+            let mut v = defaults.clone();
+            v[key] = value.clone();
+            serde_json::from_value::<Settings>(v).is_ok_and(|s| s.validated().is_ok())
+        };
+        for (key, value) in mine.iter_mut() {
+            if passes(key, value) {
+                continue;
+            }
+            *value = match value {
+                serde_json::Value::Array(items) => serde_json::Value::Array(
+                    items
+                        .iter()
+                        .filter(|item| {
+                            passes(key, &serde_json::Value::Array(vec![(*item).clone()]))
+                        })
+                        .cloned()
+                        .collect(),
+                ),
+                _ => defaults[key.as_str()].clone(),
+            };
+            if !passes(key, value) {
+                *value = defaults[key.as_str()].clone();
+            }
+        }
+        serde_json::from_value::<Settings>(serde_json::Value::Object(mine))
+            .ok()?
+            .validated()
+            .ok()
+    }
+
     /// Bring settings saved by an older version up to date.
     pub fn migrated(mut self) -> Self {
         // 0.2.11: voice uses Windows voice typing; the old engine, model,
@@ -566,6 +608,7 @@ impl Settings {
         self
     }
 
+    /// Apply a JSON merge-patch (shallow per top-level key, deep for objects).
     pub fn patched(&self, patch: &serde_json::Value) -> Result<Self> {
         let mut base =
             serde_json::to_value(self).map_err(|e| WispError::internal(e.to_string()))?;
@@ -627,10 +670,12 @@ impl SettingsStore {
                 };
             }
         };
+        // A setting this version no longer accepts (a rule got stricter)
+        // goes back to its default; the rest of the user's settings stay.
         let parsed = serde_json::from_str::<Settings>(&raw)
             .map(Settings::migrated)
             .map_err(|e| e.to_string())
-            .and_then(|s| s.validated().map_err(|e| e.message));
+            .and_then(|s| s.repaired().ok_or_else(|| "invalid".to_string()));
         match parsed {
             Ok(settings) => Loaded {
                 settings,
@@ -778,6 +823,30 @@ mod tests {
         let loaded = store.load();
         assert_eq!(loaded.settings, s);
         assert!(loaded.recovered_from.is_none());
+    }
+
+    #[test]
+    fn a_setting_now_refused_is_reset_and_the_rest_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v["focusMinutes"] = 500.into();
+        v["accentColor"] = "#123456".into();
+        v["onboardingComplete"] = true.into();
+        // One shortcut a newer rule refuses, one fine.
+        v["webShortcuts"] = serde_json::json!([
+            { "prefix": "corp", "name": "Wiki", "url": "https://wiki.corp/?q=%s" },
+            { "prefix": "npm", "name": "npm", "url": "https://www.npmjs.com/search?q=%s" }
+        ]);
+        fs::write(&path, v.to_string()).unwrap();
+        let loaded = SettingsStore::new(&path).load();
+        assert!(loaded.recovered_from.is_none());
+        let s = loaded.settings;
+        assert_eq!(s.focus_minutes, Settings::default().focus_minutes);
+        assert_eq!(s.accent_color, "#123456");
+        assert!(s.onboarding_complete);
+        assert_eq!(s.web_shortcuts.len(), 1);
+        assert_eq!(s.web_shortcuts[0].prefix, "npm");
     }
 
     #[test]

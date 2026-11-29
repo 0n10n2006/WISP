@@ -95,45 +95,47 @@ pub async fn wallpaper_folder_add(app: AppHandle) -> CmdResult<Vec<String>> {
     .await
     .map_err(|e| WispError::internal(e.to_string()))?;
     let state = app.state::<AppState>();
-    let mut s = state.settings();
     let Some(folder) = picked
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
     else {
-        return Ok(s.wallpaper_folders);
+        return Ok(state.settings().wallpaper_folders);
     };
     if !crate::wallpaper::is_local_folder(&folder) {
         return Err(WispError::invalid("Choose a folder on this PC."));
     }
-    if !s
-        .wallpaper_folders
-        .iter()
-        .any(|f| f.eq_ignore_ascii_case(&folder))
-    {
-        if s.wallpaper_folders.len() >= crate::wallpaper::MAX_FOLDERS {
-            return Err(WispError::invalid("Up to 10 wallpaper folders."));
-        }
-        s.wallpaper_folders.push(folder);
-    }
     forget_listing();
-    let snap = super::settings::commit(&app, &state, s)?;
+    let snap = super::settings::commit(&app, &state, |mut s| {
+        if !s
+            .wallpaper_folders
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(&folder))
+        {
+            if s.wallpaper_folders.len() >= crate::wallpaper::MAX_FOLDERS {
+                return Err(WispError::invalid("Up to 10 wallpaper folders."));
+            }
+            s.wallpaper_folders.push(folder);
+        }
+        Ok(s)
+    })?;
     Ok(snap.settings.wallpaper_folders)
 }
 
 #[tauri::command]
 pub fn wallpaper_folder_remove(app: AppHandle, folder: String) -> CmdResult<Vec<String>> {
     let state = app.state::<AppState>();
-    let mut s = state.settings();
-    s.wallpaper_folders.retain(|f| f != &folder);
     forget_listing();
-    let snap = super::settings::commit(&app, &state, s)?;
+    let snap = super::settings::commit(&app, &state, |mut s| {
+        s.wallpaper_folders.retain(|f| f != &folder);
+        Ok(s)
+    })?;
     Ok(snap.settings.wallpaper_folders)
 }
 
 /// Whether `path` is one Wisp may read or set: a recent wallpaper, the
-/// current one, or an image in the user's chosen folders.
-pub fn known_wallpaper(state: &AppState, path: &str) -> bool {
-    let s = state.settings();
+/// current one, or an image in the user's chosen folders. Reads the disk:
+/// call it off the async runtime.
+pub fn known_wallpaper(s: &wisp_core::settings::Settings, path: &str) -> bool {
     s.recent_wallpapers.iter().any(|p| p == path)
         || crate::wallpaper::current().as_deref() == Some(path)
         || folder_images(&s.wallpaper_folders)

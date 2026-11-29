@@ -77,10 +77,33 @@ mod imp {
         static PLAYING: RefCell<Option<(Option<NowPlaying>, Instant)>> = const { RefCell::new(None) };
     }
 
+    /// Wait for a WinRT async call, but never for long: these run on the one
+    /// COM worker thread, and an app that has stopped responding (a
+    /// suspended media player) would otherwise block every control behind
+    /// it. A call that takes too long is cancelled.
+    macro_rules! wait {
+        ($op:expr, $ms:expr) => {
+            $op.and_then(|op| {
+                let deadline = Instant::now() + Duration::from_millis($ms);
+                // 0 is "started": still running.
+                while op.Status()?.0 == 0 {
+                    if Instant::now() >= deadline {
+                        let _ = op.Cancel();
+                        return Err(windows::core::Error::from_hresult(
+                            windows::Win32::Foundation::E_ABORT,
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                op.GetResults()
+            })
+        };
+    }
+
     fn manager() -> Option<Manager> {
         MANAGER.with(|m| {
             if m.borrow().is_none() {
-                *m.borrow_mut() = Manager::RequestAsync().ok()?.join().ok();
+                *m.borrow_mut() = wait!(Manager::RequestAsync(), 3000).ok();
             }
             m.borrow().clone()
         })
@@ -158,7 +181,7 @@ mod imp {
     fn read_now_playing() -> Option<NowPlaying> {
         let mgr = manager()?;
         let session = mgr.GetCurrentSession().ok()?;
-        let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        let props = wait!(session.TryGetMediaPropertiesAsync(), 1500).ok()?;
         let playing = session
             .GetPlaybackInfo()
             .and_then(|i| i.PlaybackStatus())
@@ -193,7 +216,7 @@ mod imp {
             MediaCommand::Next => session.TrySkipNextAsync(),
             MediaCommand::Previous => session.TrySkipPreviousAsync(),
         };
-        op.and_then(|o| o.join()).map(|_| ()).map_err(com_err)
+        wait!(op, 2000).map(|_| ()).map_err(com_err)
     }
 
     /// Radios change rarely; the list is cached for 30 s.
@@ -211,7 +234,7 @@ mod imp {
     }
 
     fn list_radios() -> Vec<(Radio, String)> {
-        let Ok(list) = Radio::GetRadiosAsync().and_then(|op| op.join()) else {
+        let Ok(list) = wait!(Radio::GetRadiosAsync(), 3000) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -228,15 +251,13 @@ mod imp {
     }
 
     pub fn set_radio(kind: &str, on: bool) -> Result<()> {
-        let _ = Radio::RequestAccessAsync().and_then(|op| op.join());
+        let _ = wait!(Radio::RequestAccessAsync(), 3000);
         let target = if on { RadioState::On } else { RadioState::Off };
         let mut found = false;
         for (r, k) in radios() {
             if k == kind {
                 found = true;
-                r.SetStateAsync(target)
-                    .and_then(|op| op.join())
-                    .map_err(com_err)?;
+                wait!(r.SetStateAsync(target), 5000).map_err(com_err)?;
             }
         }
         if found {
@@ -304,10 +325,8 @@ mod imp {
 pub use imp::{media, now_playing, set_muted, set_radio, set_volume, state};
 
 /// Switch Windows between light and dark mode.
+/// Same path as the "dark mode" setting change: it also tells the taskbar
+/// and open apps, so they switch now rather than on the next sign-in.
 pub fn set_dark_mode(dark: bool) -> Result<()> {
-    if crate::system_theme::set(!dark) {
-        Ok(())
-    } else {
-        Err(unsupported())
-    }
+    crate::winsettings::apply(&wisp_core::winsettings::WinChange::DarkMode(dark)).map(|_| ())
 }

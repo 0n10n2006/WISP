@@ -2,7 +2,11 @@
 
 #[derive(Default)]
 pub struct SseParser {
-    buf: String,
+    /// Raw bytes: a character split across two network chunks is only
+    /// decoded once both halves are here.
+    buf: Vec<u8>,
+    /// How far `buf` has been searched for the end of an event.
+    scanned: usize,
 }
 
 impl SseParser {
@@ -12,17 +16,22 @@ impl SseParser {
 
     /// Feed raw bytes; returns the `data` payload of every complete event.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
-        self.buf.push_str(&String::from_utf8_lossy(chunk));
-        if self.buf.contains('\r') {
-            self.buf = self.buf.replace("\r\n", "\n");
-        }
+        // Line ends may be CRLF; payloads are JSON, where a CR is escaped.
+        self.buf
+            .extend(chunk.iter().copied().filter(|&b| b != b'\r'));
         let mut out = Vec::new();
-        while let Some(idx) = self.buf.find("\n\n") {
-            let event: String = self.buf.drain(..idx + 2).collect();
-            if let Some(data) = parse_event(&event) {
+        let mut start = 0;
+        let mut from = self.scanned.saturating_sub(1);
+        while let Some(rel) = self.buf[from..].windows(2).position(|w| w == b"\n\n") {
+            let end = from + rel + 2;
+            if let Some(data) = parse_event(&String::from_utf8_lossy(&self.buf[start..end])) {
                 out.push(data);
             }
+            start = end;
+            from = end;
         }
+        self.buf.drain(..start);
+        self.scanned = self.buf.len();
         out
     }
 
@@ -34,7 +43,8 @@ impl SseParser {
     /// Flush a trailing event that was not terminated by a blank line.
     pub fn finish(&mut self) -> Option<String> {
         let rest = std::mem::take(&mut self.buf);
-        parse_event(&rest)
+        self.scanned = 0;
+        parse_event(&String::from_utf8_lossy(&rest))
     }
 }
 
@@ -63,6 +73,17 @@ mod tests {
         assert_eq!(out, vec!["{\"a\":1}", "{\"b\":2}"]);
         assert!(p.push(b":3}").is_empty());
         assert_eq!(p.finish().as_deref(), Some("{\"c\":3}"));
+    }
+
+    #[test]
+    fn a_character_split_between_chunks_survives() {
+        let mut p = SseParser::new();
+        let bytes = "data: caf\u{e9} \u{1f600}\n\n".as_bytes();
+        let mut out = Vec::new();
+        for b in bytes {
+            out.extend(p.push(std::slice::from_ref(b)));
+        }
+        assert_eq!(out, vec!["caf\u{e9} \u{1f600}"]);
     }
 
     #[test]

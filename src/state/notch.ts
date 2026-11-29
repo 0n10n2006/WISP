@@ -87,7 +87,9 @@ export const useNotch = create<NotchState>((set, get) => ({
   setThink: (think) => set({ think }),
 
   async startTimer(minutes) {
-    await get().stopTimer();
+    void get().stopTimer();
+    // Taken in the same step as the stop (no waiting between), so a stop
+    // that comes while this one waits always wins.
     const mine = ++timerGen;
     const startedAt = Date.now();
     const endsAt = startedAt + Math.round(minutes * 60_000);
@@ -116,15 +118,16 @@ export const useNotch = create<NotchState>((set, get) => ({
     set({ timer });
   },
 
-  async stopTimer() {
+  stopTimer() {
     timerGen++;
     const t = get().timer;
     store(TIMER_KEY, null);
     set({ timer: null });
     if (t?.taskId && t.endsAt > Date.now())
-      await host()
+      void host()
         .taskDelete(t.taskId)
         .catch(() => {});
+    return Promise.resolve();
   },
 
   finishTimer(taskId) {

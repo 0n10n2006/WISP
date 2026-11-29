@@ -10,8 +10,24 @@ font-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'";
 
 /// Elements removed together with everything inside them.
 const DROP_WITH_CONTENT: &[&str] = &[
-    "script", "iframe", "object", "embed", "frame", "frameset", "applet", "portal",
+    "script",
+    "iframe",
+    "object",
+    "embed",
+    "frame",
+    "frameset",
+    "applet",
+    "portal",
+    // Raw text to a browser: markup inside isn't markup, so it can't be checked.
+    "xmp",
+    "noscript",
+    "noembed",
+    "noframes",
+    "plaintext",
 ];
+/// Elements whose content a browser reads as plain text up to the closing
+/// tag: kept, but as escaped text.
+const ESCAPED_TEXT: &[&str] = &["textarea", "title"];
 /// Elements whose tags are removed (their text content stays).
 const DROP_TAG: &[&str] = &["base", "link", "meta", "form"];
 /// Attributes that can navigate, load or run something on their own.
@@ -228,10 +244,20 @@ pub fn sanitize_html(input: &str) -> String {
         out.push_str(&s[i..i + rel]);
         let lt = i + rel;
         let rest = &s[lt + 1..];
-        // Comments and doctype pass through untouched.
+        // Comments are dropped: browsers end them in more ways ("--!>",
+        // "<!-->") than are worth matching, and markup could hide in one.
         if rest.starts_with("!--") {
-            let end = s[lt..].find("-->").map(|e| lt + e + 3).unwrap_or(s.len());
-            out.push_str(&s[lt..end]);
+            let after = lt + 4;
+            let end = [
+                s[after..].find("-->").map(|e| after + e + 3),
+                s[after..].find("--!>").map(|e| after + e + 4),
+                s[after..].starts_with('>').then_some(after + 1),
+                s[after..].starts_with("->").then_some(after + 2),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(s.len());
             i = end;
             continue;
         }
@@ -287,12 +313,20 @@ pub fn sanitize_html(input: &str) -> String {
                 self_closing,
             ));
             // Raw text: keep a style sheet verbatim up to its closing tag.
-            if local == "style" {
+            // Inside <svg> a style is parsed as markup, so one with a "<" in
+            // it is dropped rather than copied.
+            if local == "style" || ESCAPED_TEXT.contains(&local.as_str()) {
+                let needle = format!("</{name}");
                 let close = lower(&s[end + 1..])
-                    .find("</style")
+                    .find(&needle)
                     .map(|p| end + 1 + p)
                     .unwrap_or(s.len());
-                out.push_str(&s[end + 1..close]);
+                let text = &s[end + 1..close];
+                if local != "style" {
+                    out.push_str(&text.replace('<', "&lt;"));
+                } else if !text.contains('<') {
+                    out.push_str(text);
+                }
                 i = close;
                 continue;
             }
@@ -305,9 +339,24 @@ pub fn sanitize_html(input: &str) -> String {
 fn insert_csp(html: &str) -> String {
     let meta = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{REPLICA_CSP}\">");
     let l = lower(html);
-    let at = if let Some(h) = l.find("<head") {
-        tag_end(html, h + 1).map(|e| e + 1)
-    } else if let Some(h) = l.find("<html") {
+    // "<head" but not "<header": the meta only counts inside the real head.
+    let tag = |name: &str| {
+        let pat = format!("<{name}");
+        l.match_indices(&pat).map(|(i, _)| i).find(|&i| {
+            l[i + pat.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || c == '>' || c == '/')
+        })
+    };
+    if tag("head").is_none() {
+        if let Some(h) = tag("html") {
+            if let Some(e) = tag_end(html, h + 1) {
+                return format!("{}<head>{meta}</head>{}", &html[..=e], &html[e + 1..]);
+            }
+        }
+    }
+    let at = if let Some(h) = tag("head") {
         tag_end(html, h + 1).map(|e| e + 1)
     } else if l.trim_start().starts_with("<!doctype") {
         l.find('>').map(|e| e + 1)
@@ -429,6 +478,27 @@ mod tests {
         let head = l.find("<head>").unwrap();
         assert!(l[head..].starts_with("<head><meta http-equiv=\"content-security-policy\""));
         assert_eq!(l.matches("http-equiv").count(), 1);
+    }
+
+    #[test]
+    fn markup_hidden_where_browsers_read_it_differently_is_removed() {
+        let cases = [
+            "<!-- --!><img src=x onerror=alert(1)> -->",
+            "<!--><img src=x onerror=alert(1)>-->",
+            r#"<textarea><p title="</textarea><img src=x onerror=alert(1)>">"#,
+            r#"<title><img title="</title><img src=x onerror=alert(1)>"></title>"#,
+            "<svg><style><img src=x onerror=alert(1)></style></svg>",
+            "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>",
+        ];
+        for c in cases {
+            let out = sanitize_html(c).to_lowercase();
+            assert!(!out.contains("onerror"), "{c} -> {out}");
+        }
+        // Text in a title stays, as text.
+        assert!(sanitize_html("<title>A &amp; B</title>").contains("<title>A &amp; B</title>"));
+        // <header> isn't <head>: the policy goes in a real head.
+        let out = sanitize_html("<html><body><header>Hi</header></body></html>");
+        assert!(out.starts_with("<html><head><meta http-equiv"), "{out}");
     }
 
     #[test]

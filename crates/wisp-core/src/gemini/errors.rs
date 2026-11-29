@@ -66,7 +66,9 @@ pub fn map_http_error(status: u16, body: &str, retry_after_header: Option<&str>)
                 .iter()
                 .any(|q| q.contains("PerDay") || q.contains("Daily"))
                 || lower_msg.contains("per day")
-                || (lower_msg.contains("quota") && retry_after.is_none_or(|s| s > 3600));
+                // Only a long wait Google asked for counts: "quota" alone is
+                // also how the per-minute limit is worded.
+                || retry_after.is_some_and(|s| s > 3600);
             if daily {
                 WispError::new(
                     ErrorCode::QuotaExhausted,

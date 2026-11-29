@@ -394,7 +394,18 @@ mod imp {
             (e.live)(text.clone());
             (e.done)(text, why);
         }
-        let live = LIVE.lock().expect("speech").take();
+        // Only this session's: a new one may have started meanwhile.
+        let live = {
+            let mut slot = LIVE.lock().expect("speech");
+            if slot
+                .as_ref()
+                .is_some_and(|l| Arc::ptr_eq(&l.shared, shared))
+            {
+                slot.take()
+            } else {
+                None
+            }
+        };
         if let Some(live) = live {
             detach(&live);
             // Windows may take a few seconds to wind down; don't wait for it.
