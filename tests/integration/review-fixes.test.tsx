@@ -73,9 +73,12 @@ describe("fixes from the bug hunt", () => {
     await useNotch.getState().startTimer(1);
     const next = useNotch.getState().timer!.taskId!;
     // The reminder itself says it's due: now it's done.
-    useNotch.getState().finishTimer(next);
+    useNotch.getState().focusReminderDue(next);
     expect(complete).toHaveBeenCalledWith(next, true);
-    expect(next).not.toBe(id);
+    expect(useNotch.getState().timer).toBeNull();
+    // Also when the countdown already ended before the reminder arrived.
+    useNotch.getState().focusReminderDue(id);
+    expect(complete).toHaveBeenCalledWith(id, true);
   });
 
   it("a stopped focus timer isn't started late by a slow reminder", async () => {

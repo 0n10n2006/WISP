@@ -62,6 +62,8 @@ interface NotchState {
   /** Called by the ticking clock when the timer has run out. */
   /** The timer ran out; `taskId` is its reminder, when that's what said so. */
   finishTimer(taskId?: string): void;
+  /** A focus timer's reminder came due (Windows showed it). */
+  focusReminderDue(taskId: string): void;
 }
 
 /** Each timer start or stop, so an older start can't win a race. */
@@ -136,13 +138,15 @@ export const useNotch = create<NotchState>((set, get) => ({
     store(TIMER_KEY, null);
     set({ timer: null });
     toast("Focus session finished", "success", 4000);
-    // Its reminder has done its job (it's what told us, so Windows has shown
-    // it): don't leave it open in the lists. The countdown ending here first
-    // leaves it alone, or the notification would never come.
-    if (taskId !== undefined && t.taskId)
-      void host()
-        .taskComplete(t.taskId, true)
-        .catch(() => {});
+  },
+
+  focusReminderDue(taskId) {
+    get().finishTimer(taskId);
+    // Windows has shown it, so it's done: whether the countdown in the notch
+    // ended first or not, it isn't left open in the lists.
+    void host()
+      .taskComplete(taskId, true)
+      .catch(() => {});
   },
 }));
 

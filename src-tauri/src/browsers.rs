@@ -43,6 +43,8 @@ pub struct Browsers {
     refreshing: Mutex<()>,
     tabs: Mutex<Vec<Tab>>,
     tabs_at: Mutex<Option<Instant>>,
+    /// Bumped by `forget`: a read that started before it isn't kept.
+    generation: AtomicU64,
 }
 
 /// The files a profile's history lives in (with the write-ahead log, where
@@ -137,6 +139,7 @@ impl Browsers {
                 return c.pages.clone();
             }
         }
+        let generation = self.generation.load(Ordering::SeqCst);
         static RUN: AtomicU64 = AtomicU64::new(0);
         let tmp = std::env::temp_dir().join(format!(
             "wisp-browsers-{}-{}",
@@ -149,11 +152,15 @@ impl Browsers {
         }
         let _ = std::fs::remove_dir_all(&tmp);
         let pages = Arc::new(browsers::index(browsers::merge(all)));
-        *self.pages.lock().expect("pages") = Some(Cache {
-            at: Instant::now(),
-            pages: pages.clone(),
-            stamp,
-        });
+        let mut cache = self.pages.lock().expect("pages");
+        // Browser search was turned off while this was read: keep nothing.
+        if self.generation.load(Ordering::SeqCst) == generation {
+            *cache = Some(Cache {
+                at: Instant::now(),
+                pages: pages.clone(),
+                stamp,
+            });
+        }
         pages
     }
 
@@ -188,7 +195,10 @@ impl Browsers {
 
     /// Forget what was read (when browser search is turned off).
     pub fn forget(&self) {
-        *self.pages.lock().expect("pages") = None;
+        let mut pages = self.pages.lock().expect("pages");
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *pages = None;
+        drop(pages);
         self.tabs.lock().expect("tabs").clear();
         *self.tabs_at.lock().expect("tabs at") = None;
     }
