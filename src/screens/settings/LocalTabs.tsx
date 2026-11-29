@@ -51,7 +51,8 @@ function ReminderEditor({
   onCancel(): void;
 }) {
   const [title, setTitle] = useState(task.title);
-  const [due, setDue] = useState(task.dueAt ? toLocalInput(new Date(task.dueAt)) : "");
+  const original = task.dueAt ? toLocalInput(new Date(task.dueAt)) : "";
+  const [due, setDue] = useState(original);
   const [notes, setNotes] = useState(task.notes ?? "");
   return (
     <form
@@ -62,8 +63,12 @@ function ReminderEditor({
         onSave({
           title,
           notes: notes || null,
-          dueAt: fromLocalInput(due),
+          // An untouched time is sent back exactly (the field drops seconds,
+          // and an overdue one would be refused as "in the past").
+          dueAt: due === original ? task.dueAt : fromLocalInput(due),
           notificationEnabled: task.notificationEnabled,
+          // Editing the text keeps a daily/weekly reminder repeating.
+          repeat: task.repeat,
         });
       }}
       onKeyDown={(e) => {
@@ -122,10 +127,13 @@ export function RemindersTab() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [showDone, setShowDone] = useState(false);
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState(() => toLocalInput(new Date(Date.now() + 3600_000)));
+  // Until a time is picked, the default is an hour from now (kept current,
+  // so it's never already past when Settings has been open a while).
+  const [picked, setDue] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<Task | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const due = picked ?? toLocalInput(new Date(now + 3600_000));
   const [editing, setEditing] = useState<string | null>(null);
   const { status, fail, clear } = useStatus();
 
@@ -152,6 +160,7 @@ export function RemindersTab() {
       });
       setTitle("");
       setNotes("");
+      setDue(null);
       toast("Reminder added", "success");
     } catch (err) {
       fail(toWispError(err));
@@ -598,9 +607,12 @@ export function ActionsTab() {
     .filter((a) => !allowed.has(a.name) && (!q || a.name.includes(q)))
     .slice(0, 50);
 
-  const save = async (next: AllowedApp[], msg: string): Promise<boolean> => {
+  // Made from the latest list, so quick clicks all count.
+  const save = async (next: (cur: AllowedApp[]) => AllowedApp[], msg: string): Promise<boolean> => {
     clear();
-    const err = await update({ allowedApps: next });
+    const err = await useSettings
+      .getState()
+      .updateWith((cur) => ({ allowedApps: next(cur.allowedApps) }));
     if (err) fail(err);
     else ok(msg);
     return !err;
@@ -647,10 +659,7 @@ export function ActionsTab() {
                   className="icon-btn"
                   aria-label={`Remove ${a.name}`}
                   onClick={() =>
-                    void save(
-                      apps.filter((x) => x.name !== a.name),
-                      `Removed ${a.name}.`,
-                    )
+                    void save((cur) => cur.filter((x) => x.name !== a.name), `Removed ${a.name}.`)
                   }
                 >
                   <Icon name="trash" size={16} />
@@ -691,7 +700,7 @@ export function ActionsTab() {
                     </div>
                     <button
                       className="btn btn-small"
-                      onClick={() => void save([...apps, a], `Added ${a.name}.`)}
+                      onClick={() => void save((cur) => [...cur, a], `Added ${a.name}.`)}
                       aria-label={`Allow ${a.name}`}
                     >
                       <Icon name="plus" size={14} /> Allow
@@ -707,13 +716,14 @@ export function ActionsTab() {
         className="group"
         onSubmit={(e) => {
           e.preventDefault();
-          void save([...apps, { name, target }], `Added ${name.trim().toLowerCase()}.`).then(
-            (saved) => {
-              if (!saved) return;
-              setName("");
-              setTarget("");
-            },
-          );
+          void save(
+            (cur) => [...cur, { name, target }],
+            `Added ${name.trim().toLowerCase()}.`,
+          ).then((saved) => {
+            if (!saved) return;
+            setName("");
+            setTarget("");
+          });
         }}
       >
         <h3>Add an app manually</h3>

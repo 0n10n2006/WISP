@@ -130,6 +130,8 @@ pub(crate) fn commit(
     change: impl FnOnce(Settings) -> CmdResult<Settings>,
 ) -> CmdResult<SettingsSnapshot> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Side effects run after the lock is let go: they touch windows, which
+    // may wait for the main thread, and the main thread may be waiting here.
     let (old, new) = {
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let old = state.settings();

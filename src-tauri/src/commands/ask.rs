@@ -64,6 +64,9 @@ pub struct AskResult {
     pub skipped: Vec<String>,
     /// Something the user should know about this answer.
     pub note: Option<String>,
+    /// The model saw outside text (file names) while answering: later
+    /// questions in this chat count as following outside content.
+    pub saw_outside: bool,
 }
 
 /// Model ↔ tool round trips allowed per request.
@@ -235,6 +238,10 @@ pub async fn ask(
         for (i, call) in out.function_calls.iter().enumerate() {
             // A reply asking for many actions at once is a sign of injected
             // instructions; only the first few are considered.
+            // Stop means stop: nothing more runs once the user pressed it.
+            if cancel.is_cancelled() {
+                return Err(WispError::new(ErrorCode::Cancelled, "Cancelled"));
+            }
             let response = if i >= wisp_core::tools::MAX_CALLS_PER_TURN {
                 json!({ "ok": false, "error": "Too many actions at once; this one was not run." })
             } else if call.name == "find_files" {
@@ -282,6 +289,7 @@ pub async fn ask(
         usage,
         finish_reason,
         sources,
+        saw_outside: saw_files,
     })
 }
 
@@ -463,6 +471,10 @@ async fn handle_call(
             return json!({ "ok": false, "error": "The user declined this action. Don't retry it." });
         }
         confirmed = true;
+    }
+    // Stopped while the catalogue or windows were being read.
+    if cancel.is_cancelled() {
+        return json!({ "ok": false, "error": "Cancelled." });
     }
 
     if let Some(secs) = delay {

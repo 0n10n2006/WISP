@@ -7,6 +7,8 @@ import { useSettings } from "../../state/settings";
 import { toast } from "../../state/toast";
 import { timeAgo } from "./util";
 
+const failed = (e: unknown) => toast(toWispError(e).message, "warning");
+
 function useJobs(): AgentJob[] {
   const [jobs, setJobs] = useState<AgentJob[]>([]);
   useEffect(() => {
@@ -113,7 +115,10 @@ export default function AgentsTab() {
               </div>
               <div className="job-actions">
                 {j.status === "running" && (
-                  <button className="btn btn-small" onClick={() => void host().agentCancel(j.id)}>
+                  <button
+                    className="btn btn-small"
+                    onClick={() => void host().agentCancel(j.id).catch(failed)}
+                  >
                     Cancel
                   </button>
                 )}
@@ -133,7 +138,7 @@ export default function AgentsTab() {
                   <button
                     className="icon-btn icon-btn-tiny"
                     aria-label="Remove from list"
-                    onClick={() => void host().agentDelete(j.id)}
+                    onClick={() => void host().agentDelete(j.id).catch(failed)}
                   >
                     <Icon name="close" size={13} />
                   </button>

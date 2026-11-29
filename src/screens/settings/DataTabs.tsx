@@ -306,10 +306,12 @@ export function DataTab() {
             <>
               <button
                 className="btn"
-                onClick={async () => {
-                  await host().copyText(report);
-                  toast("Copied", "success");
-                }}
+                onClick={() =>
+                  void host()
+                    .copyText(report)
+                    .then(() => toast("Copied", "success"))
+                    .catch((e) => toast(toWispError(e).message, "warning"))
+                }
               >
                 <Icon name="copy" size={16} /> Copy
               </button>

@@ -18,6 +18,9 @@ use wisp_core::{Result, WispError};
 
 /// A full pass this often, in case the watcher missed something.
 const FULL_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// A big unzip or sync can overflow the watcher again and again: at most one
+/// catch-up walk this often.
+const OVERFLOW_GAP: Duration = Duration::from_secs(10 * 60);
 /// Changes are applied once the folder has been quiet this long.
 const DEBOUNCE: Duration = Duration::from_secs(2);
 /// …but never later than this after the first change, however busy it stays.
@@ -27,8 +30,11 @@ const START_DELAY: Duration = Duration::from_secs(4);
 const BATCH: usize = 1000;
 
 enum Msg {
-    /// Walk every folder again (settings changed, rebuild, watcher overflow).
+    /// Walk every folder again (settings changed, rebuild).
     Rescan,
+    /// Windows dropped change notices (too many at once): walk again, but
+    /// not sooner than OVERFLOW_GAP after the last walk.
+    Overflow,
     /// Forget everything (indexing turned off).
     Clear,
     /// Paths that changed; `true` when they were created or renamed (a
@@ -76,7 +82,10 @@ pub struct FilesStatus {
 }
 
 pub struct Indexer {
-    db: Option<FileIndex>,
+    /// Opened on the index thread, not at startup (a catch-up rebuild of a
+    /// big index takes seconds): searches before then find nothing.
+    db: std::sync::OnceLock<Option<FileIndex>>,
+    path: std::path::PathBuf,
     tx: Mutex<Option<mpsc::Sender<Msg>>>,
     roots: Mutex<Vec<Root>>,
     indexing: AtomicBool,
@@ -93,23 +102,37 @@ fn now_ms() -> i64 {
 
 impl Indexer {
     pub fn open(path: &Path) -> Self {
-        let db = match FileIndex::open(path) {
-            Ok(db) => Some(db),
-            Err(e) => {
-                crate::errlog::log("file index", &e.message);
-                None
-            }
-        };
-        let count = db.as_ref().and_then(|d| d.count().ok()).unwrap_or(0);
         Self {
-            db,
-            count: count.into(),
+            db: std::sync::OnceLock::new(),
+            path: path.to_path_buf(),
+            count: 0.into(),
             tx: Mutex::new(None),
             roots: Mutex::new(Vec::new()),
             indexing: AtomicBool::new(false),
             scanned: Mutex::new(0),
             stop: AtomicBool::new(false),
         }
+    }
+
+    /// The index, once the index thread has opened it.
+    fn db(&self) -> Option<&FileIndex> {
+        self.db.get().and_then(|d| d.as_ref())
+    }
+
+    /// Open the index (on the index thread).
+    fn open_now(&self) -> Option<&FileIndex> {
+        let db = self
+            .db
+            .get_or_init(|| match FileIndex::open(&self.path) {
+                Ok(db) => Some(db),
+                Err(e) => {
+                    crate::errlog::log("file index", &e.message);
+                    None
+                }
+            })
+            .as_ref();
+        self.recount();
+        db
     }
 
     fn send(&self, msg: Msg) {
@@ -131,7 +154,7 @@ impl Indexer {
     /// Forget the index (Delete everything); it fills again at the next pass.
     pub fn clear(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(db) = &self.db {
+        if let Some(db) = self.db() {
             let _ = db.clear();
         }
         self.recount();
@@ -139,7 +162,7 @@ impl Indexer {
 
     /// Read the number of entries again (after the index changed).
     fn recount(&self) {
-        if let Some(n) = self.db.as_ref().and_then(|d| d.count().ok()) {
+        if let Some(n) = self.db().and_then(|d| d.count().ok()) {
             self.count.store(n, Ordering::SeqCst);
         }
     }
@@ -149,7 +172,7 @@ impl Indexer {
     }
 
     pub fn status(&self, enabled: bool, folders: Vec<Root>) -> FilesStatus {
-        let db = self.db.as_ref();
+        let db = self.db();
         FilesStatus {
             enabled,
             indexing: self.indexing.load(Ordering::SeqCst),
@@ -161,7 +184,7 @@ impl Indexer {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Vec<FileHit> {
-        let Some(db) = &self.db else {
+        let Some(db) = self.db() else {
             return Vec::new();
         };
         db.search(query, limit, chrono::Utc::now().timestamp())
@@ -169,7 +192,7 @@ impl Indexer {
     }
 
     pub fn get(&self, id: i64) -> Option<FileHit> {
-        self.db.as_ref()?.get(id).ok().flatten()
+        self.db()?.get(id).ok().flatten()
     }
 }
 
@@ -243,17 +266,20 @@ fn background_priority() {}
 
 fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
     background_priority();
-    std::thread::sleep(START_DELAY);
     let state = app.state::<AppState>();
-    let Some(db) = state.files.db.as_ref() else {
+    // Opened here, so searching works as soon as it's open (before the
+    // delayed first pass).
+    let Some(db) = state.files.open_now() else {
         return;
     };
+    std::thread::sleep(START_DELAY);
     let mut _watcher: Option<notify::RecommendedWatcher> = None;
     // Changed paths waiting to be applied (true: look inside folders too),
     // with when the first and the latest of them arrived.
     let mut pending: HashMap<PathBuf, bool> = HashMap::new();
     let mut waiting: Option<(Instant, Instant)> = None;
     let mut next_full = Instant::now();
+    let mut last_full = Instant::now();
     let mut first = true;
     loop {
         let enabled = state.settings().index_files;
@@ -281,6 +307,7 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
             let wake = due.map_or(next_full, |d| d.min(next_full));
             match rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(Msg::Rescan) => rescan = true,
+                Ok(Msg::Overflow) => next_full = next_full.min(last_full + OVERFLOW_GAP),
                 Ok(Msg::Clear) => {
                     _watcher = None;
                     pending.clear();
@@ -320,7 +347,7 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
             waiting = None;
             while let Ok(m) = rx.try_recv() {
                 match m {
-                    Msg::Rescan | Msg::Changed(..) => {}
+                    Msg::Rescan | Msg::Overflow | Msg::Changed(..) => {}
                     Msg::Clear => {
                         let _ = tx.send(Msg::Clear);
                         break;
@@ -332,7 +359,8 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
             *state.files.roots.lock().expect("roots") = roots.clone();
             _watcher = watch(&app, &tx);
             full_pass(&app, db, &roots);
-            next_full = Instant::now() + FULL_EVERY;
+            last_full = Instant::now();
+            next_full = last_full + FULL_EVERY;
         }
     }
 }
@@ -365,7 +393,7 @@ fn watch(app: &AppHandle, tx: &mpsc::Sender<Msg>) -> Option<notify::RecommendedW
     let tx = tx.clone();
     let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
         Ok(ev) if ev.need_rescan() => {
-            let _ = tx.send(Msg::Rescan);
+            let _ = tx.send(Msg::Overflow);
         }
         Ok(ev) if !matches!(ev.kind, EventKind::Access(_)) && !ev.paths.is_empty() => {
             // Only something new (created, or renamed into place) can bring
@@ -529,7 +557,7 @@ pub fn open(app: &AppHandle, id: i64, reveal: bool) -> Result<String> {
             hit.name
         )));
     }
-    if let Some(db) = &state.files.db {
+    if let Some(db) = state.files.db() {
         let _ = db.record_open(id, chrono::Utc::now().timestamp());
     }
     let _ = state.db.log_action(&ActionAudit::new(

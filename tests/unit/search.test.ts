@@ -59,6 +59,8 @@ describe("calculator", () => {
     expect(calculate("10 lb to kg")?.copy).toBe("4.5359237");
     expect(calculate("5 km in kg")).toBeNull();
     expect(calculate("100 m2 in sq ft")?.display).toBe("1,076.391041671 ft2");
+    expect(calculate("1e6 m in km")?.display).toBe("1,000 km");
+    expect(calculate("3.5e3 g in kg")?.display).toBe("3.5 kg");
   });
 
   it("converts currency with the day's rates", () => {

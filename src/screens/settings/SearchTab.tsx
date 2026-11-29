@@ -180,12 +180,14 @@ function BrowserSection() {
 
 function ShortcutsSection() {
   const list = useSettings((st) => st.snapshot?.settings.webShortcuts ?? DEFAULT_WEB_SHORTCUTS);
-  const update = useSettings((st) => st.update);
   const { status, ok, fail, clear } = useStatus();
   const [draft, setDraft] = useState<WebShortcut>({ prefix: "", name: "", url: "" });
-  const save = async (webShortcuts: WebShortcut[], done: string) => {
+  // Made from the latest list, so quick clicks all count.
+  const save = async (next: (cur: WebShortcut[]) => WebShortcut[], done: string) => {
     clear();
-    const err = await update({ webShortcuts });
+    const err = await useSettings
+      .getState()
+      .updateWith((cur) => ({ webShortcuts: next(cur.webShortcuts) }));
     if (err) fail(err);
     else ok(done);
     return !err;
@@ -209,10 +211,7 @@ function ShortcutsSection() {
               className="icon-btn"
               aria-label={`Remove ${w.name}`}
               onClick={() =>
-                void save(
-                  list.filter((x) => x.prefix !== w.prefix),
-                  `Removed ${w.name}.`,
-                )
+                void save((cur) => cur.filter((x) => x.prefix !== w.prefix), `Removed ${w.name}.`)
               }
             >
               <Icon name="trash" size={16} />
@@ -223,7 +222,7 @@ function ShortcutsSection() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void save([...list, draft], `Added ${draft.name}.`).then(
+          void save((cur) => [...cur, draft], `Added ${draft.name}.`).then(
             (saved) => saved && setDraft({ prefix: "", name: "", url: "" }),
           );
         }}
@@ -271,7 +270,7 @@ function ShortcutsSection() {
           <button
             type="button"
             className="btn"
-            onClick={() => void save(DEFAULT_WEB_SHORTCUTS, "Shortcuts reset.")}
+            onClick={() => void save(() => DEFAULT_WEB_SHORTCUTS, "Shortcuts reset.")}
           >
             Reset to defaults
           </button>

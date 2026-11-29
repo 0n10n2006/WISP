@@ -280,7 +280,19 @@ export function NotchTab() {
           maxLength={1000}
           aria-describedby="persona-desc"
           defaultValue={s.persona.instructions}
+          // Saved shortly after typing stops too: closing Settings with the
+          // title bar doesn't always blur the box first.
+          onChange={(e) => {
+            const v = e.target.value;
+            if (personaTimer) clearTimeout(personaTimer);
+            personaTimer = setTimeout(() => {
+              personaTimer = null;
+              void update({ persona: { instructions: v } });
+            }, 600);
+          }}
           onBlur={(e) => {
+            if (personaTimer) clearTimeout(personaTimer);
+            personaTimer = null;
             if (e.target.value !== s.persona.instructions)
               void update({ persona: { instructions: e.target.value } });
           }}
@@ -290,13 +302,18 @@ export function NotchTab() {
   );
 }
 
+let personaTimer: ReturnType<typeof setTimeout> | null = null;
+
 /** A colour picker that saves once dragging pauses, not on every pixel. */
 function ColorInput(props: { id: string; value: string; onCommit: (v: string) => void }) {
   const [shown, setShown] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<{ value: string; commit: (v: string) => void } | null>(null);
+  // Closing Settings right after picking still saves the colour.
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      if (pending.current) pending.current.commit(pending.current.value);
     },
     [],
   );
@@ -309,8 +326,10 @@ function ColorInput(props: { id: string; value: string; onCommit: (v: string) =>
       onChange={(e) => {
         const v = e.target.value;
         setShown(v);
+        pending.current = { value: v, commit: props.onCommit };
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
+          pending.current = null;
           setShown(null);
           props.onCommit(v);
         }, 250);

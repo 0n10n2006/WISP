@@ -236,6 +236,17 @@ mod imp {
     }
 
     /// Bring a window from `open_windows` to the front (restoring if minimised).
+    /// Bring window `id` of program `app` to the front. Windows reuses
+    /// handles, so one that now belongs to another program isn't it: then
+    /// another window of `app` is used (for actions that waited a while).
+    pub fn focus_app_window(id: i64, app: &str) -> bool {
+        let open = open_windows();
+        open.iter()
+            .find(|w| w.id == id && w.app == app)
+            .or_else(|| open.iter().find(|w| w.app == app))
+            .is_some_and(|w| focus_window(w.id))
+    }
+
     pub fn focus_window(id: i64) -> bool {
         let h = HWND(id as isize as *mut core::ffi::c_void);
         let still_there = open_windows().iter().any(|w| w.id == id);
@@ -358,7 +369,10 @@ mod imp {
     pub fn focus_window(_id: i64) -> bool {
         false
     }
+    pub fn focus_app_window(_id: i64, _app: &str) -> bool {
+        false
+    }
     pub fn watch_foreground(_notify: impl Fn() + Send + Sync + 'static) {}
 }
 
-pub use imp::{facts, focus_window, open_windows, watch_foreground};
+pub use imp::{facts, focus_app_window, focus_window, open_windows, watch_foreground};

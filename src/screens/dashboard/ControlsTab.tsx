@@ -196,12 +196,16 @@ export default function ControlsTab() {
   /** Change a Windows setting: update the UI now, roll back if Windows refuses. */
   const change = async (ch: WinChange, patch: Partial<WinSettingsState>) => {
     if (!ws) return;
-    const before = ws;
-    setW({ ...ws, ...patch });
+    // Only this change's own keys go back if Windows refuses it (another
+    // toggle tapped meanwhile keeps its new state).
+    const undo = Object.fromEntries(
+      Object.keys(patch).map((k) => [k, ws[k as keyof WinSettingsState]]),
+    ) as Partial<WinSettingsState>;
+    setW((cur) => ({ ...(cur ?? ws), ...patch }));
     busy.current += 1;
     const ok = await attempt(() => host().winSettingSet(ch));
     busy.current -= 1;
-    if (!ok) setW(before);
+    if (!ok) setW((cur) => ({ ...(cur ?? ws), ...undo }));
     win.refresh();
   };
 

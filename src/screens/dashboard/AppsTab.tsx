@@ -17,19 +17,22 @@ function hue(name: string): number {
 }
 
 function Tile({ item, starred }: { item: LaunchItem; starred: boolean }) {
-  const toggleStar = () => {
-    const s = useSettings.getState().snapshot?.settings.starredApps ?? [];
-    const next = starred ? s.filter((x) => x !== item.id) : [...s, item.id].slice(-50);
-    void useSettings.getState().update({ starredApps: next });
-  };
+  // Made from the latest list once earlier changes have landed.
+  const toggleStar = () =>
+    void useSettings.getState().updateWith((cur) => ({
+      starredApps: starred
+        ? cur.starredApps.filter((x) => x !== item.id)
+        : [...cur.starredApps, item.id].slice(-50),
+    }));
   return (
     <li className="app-tile">
       <button
         className="app-launch"
         onClick={() => {
-          invalidateCatalogue();
           void host()
             .launchItem(item)
+            // After the launch is recorded, so Recent includes it.
+            .then(() => invalidateCatalogue())
             .then(() => host().hideIsland())
             .catch((e) => toast(toWispError(e).message, "warning"));
         }}

@@ -19,8 +19,13 @@ export function usePoll<T>(
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;
-    const run = () =>
-      fn
+    let t: ReturnType<typeof setTimeout> | null = null;
+    let busy = false;
+    // The next poll waits for this one (a busy host never gets a pile-up,
+    // and answers can't arrive out of order), and pauses while hidden.
+    const run = () => {
+      busy = true;
+      return fn
         .current()
         .then((d) => {
           if (alive) {
@@ -28,12 +33,26 @@ export function usePoll<T>(
             setError(null);
           }
         })
-        .catch((e) => alive && setError(toWispError(e)));
+        .catch((e) => alive && setError(toWispError(e)))
+        .finally(() => {
+          busy = false;
+          if (alive && ms > 0) t = setTimeout(tick, ms);
+        });
+    };
+    const tick = () => {
+      t = null;
+      if (typeof document !== "undefined" && document.hidden) return;
+      void run();
+    };
+    const visible = () => {
+      if (!document.hidden && t === null && !busy && ms > 0) void run();
+    };
     void run();
-    const t = ms > 0 ? setInterval(() => void run(), ms) : null;
+    document.addEventListener("visibilitychange", visible);
     return () => {
       alive = false;
-      if (t) clearInterval(t);
+      if (t) clearTimeout(t);
+      document.removeEventListener("visibilitychange", visible);
     };
   }, [ms, n]);
   return { data, error, refresh: () => setN((x) => x + 1) };

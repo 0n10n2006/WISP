@@ -84,13 +84,25 @@ pub async fn start(app: AppHandle, kind: AgentKind) -> Result<AgentJob> {
             format!("Research: {t}")
         }
     };
+    // Starts still on their way (taking a screenshot) count too, so two
+    // quick starts can't both slip under the limit.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static STARTING: AtomicUsize = AtomicUsize::new(0);
+    struct Starting;
+    impl Drop for Starting {
+        fn drop(&mut self) {
+            STARTING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let before = STARTING.fetch_add(1, Ordering::SeqCst);
+    let _starting = Starting;
     let running = state
         .db
         .list_jobs(50)?
         .iter()
         .filter(|j| j.status == "running")
         .count();
-    if running >= 3 {
+    if running + before >= 3 {
         return Err(WispError::invalid(
             "Three agents are already running. Wait for one to finish.",
         ));
@@ -121,6 +133,11 @@ pub async fn start(app: AppHandle, kind: AgentKind) -> Result<AgentJob> {
         let state = a.state::<AppState>();
         state.requests.lock().expect("requests").remove(&id);
         let _ = match result {
+            // Deleted just as it finished: no file or "finished" left behind.
+            Ok(path) if token.is_cancelled() => {
+                let _ = std::fs::remove_file(&path);
+                Ok(())
+            }
             Ok(path) => {
                 let _ = state
                     .db

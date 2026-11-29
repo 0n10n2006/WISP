@@ -22,9 +22,10 @@ let queue: Promise<unknown> = Promise.resolve();
 export const useSettings = create<SettingsState>((set, get) => {
   const send = (patch: () => DeepPartial<Settings> | null) => {
     const run = queue.then(async (): Promise<WispError | null> => {
-      const p = patch();
-      if (!p) return null;
       try {
+        // Inside the try: a patch that throws mustn't jam the queue.
+        const p = patch();
+        if (!p) return null;
         set({ snapshot: await host().updateSettings(p) });
         return null;
       } catch (e) {

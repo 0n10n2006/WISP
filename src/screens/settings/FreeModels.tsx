@@ -30,7 +30,8 @@ export function RoutingSection() {
         .then((u) => live && setUsage(u))
         .catch(() => {});
     void load();
-    const t = setInterval(load, 10_000);
+    // Not while Settings is minimised or behind other windows.
+    const t = setInterval(() => !document.hidden && void load(), 10_000);
     return () => {
       live = false;
       clearInterval(t);

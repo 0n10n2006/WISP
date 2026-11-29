@@ -166,6 +166,7 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
   const setTag = useNotch((n) => n.setTag);
   const full = tag ? `${TAG_PREFIX[tag]} ${query}` : query;
   const chooseTag = (t: SearchTag, rest: string) => {
+    bareTag.current = null;
     setTag(t);
     setQuery(rest, true);
     // Running programs and open tabs change: look again when asked for.
@@ -174,6 +175,8 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
   };
   // A tag typed as a bare "c:" might be the start of a drive path ("C:\\").
   const bareTag = useRef<string | null>(null);
+  /** A file search started by Enter is under way (a second Enter waits). */
+  const searching = useRef(false);
   const onInput = (value: string) => {
     if (tag && bareTag.current && !query && /^[\\/]/.test(value)) {
       // "C:" then "\\": a path after all, not the tag.
@@ -186,8 +189,8 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     const parsed = tag ? null : parseTag(value);
     if (parsed?.tag) {
       const bare = /^\s*([a-z]):$/i.exec(value);
-      bareTag.current = bare ? bare[1]! : null;
       chooseTag(parsed.tag, parsed.rest);
+      bareTag.current = bare ? bare[1]! : null;
     } else {
       if (tag && value) bareTag.current = null;
       setQuery(value, true);
@@ -430,7 +433,10 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
       return;
     }
     if (!r) return;
-    if (fileText && found.query !== full) {
+    // Only the default (top) row waits for files: a row the user picked runs.
+    if (fileText && found.query !== full && r === results[0]) {
+      if (searching.current) return;
+      searching.current = true;
       // Enter before the file search came back: look first, so "open budget"
       // opens the file instead of asking about it.
       const q = full;
@@ -447,7 +453,11 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
             files,
             extras,
           )[0];
+          if (top?.kind === "app") invalidateCatalogue();
           if (top) void runResult(top, { web, think });
+        })
+        .finally(() => {
+          searching.current = false;
         });
       return;
     }
@@ -487,6 +497,7 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     if (e.key === "Backspace" && tag && !query) {
       // Backspace on an empty search removes the tag.
       e.preventDefault();
+      bareTag.current = null;
       setTag(null);
     } else if (e.key === "ArrowDown" && results.length) {
       e.preventDefault();

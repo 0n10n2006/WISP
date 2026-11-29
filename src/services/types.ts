@@ -233,6 +233,8 @@ export interface AskResult {
   skipped?: string[];
   /** Something to know about this answer (e.g. no web search). */
   note?: string | null;
+  /** Outside text (file names) was read while answering. */
+  sawOutside?: boolean;
 }
 
 /** A free OpenRouter model. */

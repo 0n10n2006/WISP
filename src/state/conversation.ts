@@ -33,6 +33,8 @@ export interface Message {
   sources?: Source[];
   /** The question was answered with Google Search. */
   web?: boolean;
+  /** This answer read outside text (file names): what follows isn't only the user's. */
+  outside?: boolean;
   /** Another model than the chosen one answered (its readable name). */
   via?: string;
   /** Something to know about this answer (e.g. answered without web search). */
@@ -82,6 +84,8 @@ interface ConversationState {
 let active: AskHandle | null = null;
 /** The request in flight, settled once it has fully ended. */
 let running: Promise<void> | null = null;
+/** Each ask's number, so only the newest of several waiting ones runs. */
+let askTurn = 0;
 /** Requests stopped by Wisp itself (a new question, New chat): what was
  * typed for them isn't put back in the bar. */
 const superseded = new WeakSet<AskHandle>();
@@ -132,11 +136,13 @@ export const useConversation = create<ConversationState>((set, get) => ({
   async ask(prompt, opts = {}) {
     const text = prompt.trim();
     if (!text && !opts.attachments?.length) return;
-    if (get().requestActive) {
-      // A new question while one streams: stop that one and ask this.
+    // A new question while one streams: stop that one and ask this. With
+    // several queued up, the newest wins.
+    const turn = ++askTurn;
+    while (get().requestActive) {
       stopQuietly();
       await running;
-      if (get().requestActive) return;
+      if (turn !== askTurn) return;
     }
     let ended = () => {};
     running = new Promise<void>((r) => (ended = r));
@@ -187,46 +193,67 @@ export const useConversation = create<ConversationState>((set, get) => ({
       if (frame === null) frame = scheduleFrame(flush);
     };
 
-    const handle = host().ask(
-      {
-        requestId: newId("req"),
-        prompt: text,
-        history,
-        attachments: opts.attachments ?? [],
-        contextKind,
-        useMemory: opts.useMemory ?? get().memoryForChat,
-        enableTools: true,
-        think: opts.think ?? false,
-        web: opts.web ?? false,
-        outsideContent: get().messages.some(
-          (m) => m.contextKind === "screen" || m.contextKind === "clipboard" || m.web,
-        ),
-      },
-      onDelta,
-      (ev) =>
-        patchModel((m) => {
-          const notes = [...(m.actions ?? [])];
-          if (ev.type === "actionProposed") {
-            notes.push({
-              confirmId: ev.id,
-              kind: ev.kind,
-              description: ev.description,
-              status: "pending",
-            });
-          } else {
-            const i = notes.findIndex((n) => n.kind === ev.kind && n.status === "pending");
-            const note: ActionNote = {
-              kind: ev.kind,
-              description: ev.description,
-              status: ev.outcome,
-              message: ev.message,
-            };
-            if (i >= 0) notes[i] = note;
-            else notes.push(note);
-          }
-          return { ...m, actions: notes };
-        }),
-    );
+    let handle: AskHandle;
+    try {
+      handle = host().ask(
+        {
+          requestId: newId("req"),
+          prompt: text,
+          history,
+          attachments: opts.attachments ?? [],
+          contextKind,
+          useMemory: opts.useMemory ?? get().memoryForChat,
+          enableTools: true,
+          think: opts.think ?? false,
+          web: opts.web ?? false,
+          // Anything from outside earlier in the chat (a screen, the
+          // clipboard, the web, an image, file names) may steer what the
+          // model proposes now, so its actions are confirmed.
+          outsideContent: get().messages.some(
+            (m) =>
+              m.contextKind === "screen" ||
+              m.contextKind === "clipboard" ||
+              m.web ||
+              m.outside ||
+              !!m.imagePreview,
+          ),
+        },
+        onDelta,
+        (ev) =>
+          patchModel((m) => {
+            const notes = [...(m.actions ?? [])];
+            if (ev.type === "actionProposed") {
+              notes.push({
+                confirmId: ev.id,
+                kind: ev.kind,
+                description: ev.description,
+                status: "pending",
+              });
+            } else {
+              const i = notes.findIndex((n) => n.kind === ev.kind && n.status === "pending");
+              const note: ActionNote = {
+                kind: ev.kind,
+                description: ev.description,
+                status: ev.outcome,
+                message: ev.message,
+              };
+              if (i >= 0) notes[i] = note;
+              else notes.push(note);
+            }
+            return { ...m, actions: notes };
+          }),
+      );
+    } catch (e) {
+      // The host couldn't even start: nothing is waiting on this one.
+      set((s) => ({
+        requestActive: false,
+        error: toWispError(e),
+        messages: s.messages.filter((m) => m.id !== modelMsg.id && m.id !== userMsg.id),
+        draft: opts.displayText ? s.draft : text,
+      }));
+      ended();
+      return;
+    }
     active = handle;
     try {
       const result = await handle.result;
@@ -244,6 +271,7 @@ export const useConversation = create<ConversationState>((set, get) => ({
         sources: result.sources?.length ? result.sources : undefined,
         via,
         note: result.note || undefined,
+        outside: result.sawOutside || undefined,
       }));
       if (result.fellBack && result.skipped?.length)
         toast(

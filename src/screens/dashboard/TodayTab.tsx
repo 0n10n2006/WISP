@@ -219,16 +219,32 @@ const REPEAT_LABEL: Record<Repeat, string> = {
   weekly: "Every week",
 };
 
+/** An hour from now, or 9:00 on a later day that's selected. */
+function defaultDue(day: Date | null, now: number): Date {
+  const soon = new Date(now + 3600_000);
+  if (!day || sameDay(day, new Date(now))) return soon;
+  const d = new Date(day);
+  d.setHours(9, 0, 0, 0);
+  return d.getTime() > now ? d : soon;
+}
+
 function Reminders({ day }: { day: Date | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState(() => toLocalInput(new Date(Date.now() + 3600_000)));
+  // Until a time is picked: an hour from now, or 9:00 on the day being
+  // looked at in the week strip (kept current between adds).
+  const [picked, setDue] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const due = picked ?? toLocalInput(defaultDue(day, now));
   const [repeat, setRepeat] = useState<Repeat>("none");
   useEffect(() => {
     const load = () =>
       void host()
         .tasksList(false)
-        .then(setTasks)
+        .then((t) => {
+          setTasks(t);
+          setNow(Date.now());
+        })
         .catch(() => {});
     load();
     return host().onDataChanged((s) => (s === "tasks" || s === "everything") && load());
@@ -246,6 +262,7 @@ function Reminders({ day }: { day: Date | null }) {
       });
       setTitle("");
       setRepeat("none");
+      setDue(null);
       toast("Reminder added", "success");
     } catch (e) {
       toast(toWispError(e).message, "warning");
@@ -269,6 +286,7 @@ function Reminders({ day }: { day: Date | null }) {
                 void host()
                   .taskComplete(t.id, true)
                   .then(() => toast("Done", "success"))
+                  .catch((e) => toast(toWispError(e).message, "warning"))
               }
             />
             <span className="todo-title">{t.title}</span>

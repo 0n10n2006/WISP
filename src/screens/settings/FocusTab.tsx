@@ -38,7 +38,8 @@ export function FocusTab() {
         .then((c) => live && setCover(c))
         .catch(() => {});
     void poll();
-    const t = setInterval(poll, 2000);
+    // Not while Settings is minimised or behind other windows.
+    const t = setInterval(() => !document.hidden && void poll(), 2000);
     host()
       .openWindows()
       .then((w) => live && setWindows(w))

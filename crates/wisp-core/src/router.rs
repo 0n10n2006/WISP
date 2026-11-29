@@ -260,12 +260,11 @@ pub fn classify(req: &AskRequest) -> Task {
     if actionable || req.think {
         return Task::Actions;
     }
-    // Being short only makes a question "simple" when it can't need a tool:
-    // simple work may go to a model without any (and before the chosen one).
-    let short = !req.enable_tools && lower.chars().count() <= SIMPLE_MAX_CHARS;
+    // Short questions use the cheapest quota first; ones that need a tool
+    // were caught by the action words above.
     if req.context_kind == ContextKind::Clipboard
         || SIMPLE_WORDS.iter().any(|w| lower.contains(w))
-        || short
+        || lower.chars().count() <= SIMPLE_MAX_CHARS
     {
         return Task::Simple;
     }
@@ -794,8 +793,8 @@ mod tests {
             }),
             Task::Actions
         );
-        // Short isn't simple when tools are on: it may need one.
-        assert_eq!(classify(&ask("why is the sky blue?")), Task::Chat);
+        assert_eq!(classify(&ask("why is the sky blue?")), Task::Simple);
+        // Finding things and settings in everyday words need tools.
         assert_eq!(classify(&ask("where is my resume pdf")), Task::Actions);
         assert_eq!(classify(&ask("make it dark mode")), Task::Actions);
         assert_eq!(

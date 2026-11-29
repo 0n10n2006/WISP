@@ -24,7 +24,10 @@ export function App() {
   }, [load]);
 
   const settings = snapshot?.settings ?? DEFAULT_SETTINGS;
-  useThemeEffect(settings.theme, settings.motion, settings.islandScale);
+  // The screen-sized overlays stay 1:1 with the screen (zoomed, the box
+  // drawn wouldn't be where the pointer is); the rest follow "Size of Wisp".
+  const onScreen = kind === "overlay" || kind === "highlight";
+  useThemeEffect(settings.theme, settings.motion, onScreen ? 1 : settings.islandScale);
 
   useEffect(() => {
     document.documentElement.dataset.window = kind;

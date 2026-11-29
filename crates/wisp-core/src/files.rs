@@ -118,6 +118,27 @@ const BLOCKED_EXTS: &[&str] = &[
     "img",
     "vhd",
     "vhdx",
+    // Open a connection, install, or reconfigure Windows when opened (a
+    // theme can point at a network share and leak the sign-in).
+    "theme",
+    "themepack",
+    "deskthemepack",
+    "rdp",
+    "msu",
+    "ppkg",
+    "wsb",
+    "vsix",
+    "iqy",
+    "slk",
+    "msrcincident",
+    // Database apps and Office add-ins: code that runs on open.
+    "accde",
+    "mdb",
+    "mde",
+    "ade",
+    "adp",
+    "xlam",
+    "ppam",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

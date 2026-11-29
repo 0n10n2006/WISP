@@ -70,7 +70,7 @@ pub fn execute(app: &AppHandle, action: &ValidatedAction) -> Result<String> {
         ValidatedAction::ChangeSetting { change } => crate::winsettings::apply(change),
         ValidatedAction::OpenFile { id, .. } => crate::fileindex::open(app, *id, false),
         ValidatedAction::SwitchTo { id, app: name } => {
-            if crate::desktop::focus_window(*id) {
+            if crate::desktop::focus_app_window(*id, name) {
                 Ok(format!("Switched to {name}."))
             } else {
                 Err(failed(format!("{name} isn't open any more.")))

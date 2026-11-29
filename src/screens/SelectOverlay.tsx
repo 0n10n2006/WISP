@@ -66,6 +66,11 @@ export function SelectOverlay() {
     void (async () => {
       try {
         url = await host().capturePreview(monitor);
+        // A newer session (or closing) came first: this picture isn't shown.
+        if (!live) {
+          if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+          return;
+        }
         const img = new Image();
         img.src = url;
         // Not every engine has decode(); then the next frames will do.
@@ -83,6 +88,8 @@ export function SelectOverlay() {
         if (!live) return;
         setError(toWispError(e));
         host().captureOverlayReady();
+        // Shown with the error and Cancel, and Esc works.
+        requestAnimationFrame(() => root.current?.focus());
       }
     })();
     return () => {
@@ -186,7 +193,7 @@ export function SelectOverlay() {
   return (
     <div
       ref={root}
-      className={`overlay ${bg ? "overlay-ready" : ""}`}
+      className={`overlay ${bg || error ? "overlay-ready" : ""}`}
       tabIndex={-1}
       role="application"
       aria-label="Circle or select an area of the screen. Enter for the whole screen, R for rectangle, L for lasso, Escape to cancel."

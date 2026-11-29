@@ -88,6 +88,10 @@ const MIGRATIONS: &[&str] = &[
         finished_at TEXT
     );
     "#,
+    // v3: a snoozed repeating reminder keeps its usual time for the next one
+    r#"
+    ALTER TABLE tasks ADD COLUMN series_due TEXT;
+    "#,
 ];
 
 pub use crate::tools::MAX_MEMORY_CHARS;
@@ -695,7 +699,8 @@ impl Db {
         self.with(|c| {
             c.execute(
                 "UPDATE tasks SET title = ?2, notes = ?3, due_at = ?4, notification_enabled = ?5,
-                 notified_at = CASE WHEN ?6 THEN NULL ELSE notified_at END, repeat = ?7 WHERE id = ?1",
+                 notified_at = CASE WHEN ?6 THEN NULL ELSE notified_at END, repeat = ?7,
+                 series_due = CASE WHEN ?6 THEN NULL ELSE series_due END WHERE id = ?1",
                 params![
                     id,
                     title,
@@ -703,7 +708,12 @@ impl Db {
                     t.due_at.as_ref().map(ts),
                     t.notification_enabled as i64,
                     due_changed,
-                    if t.due_at.is_some() { t.repeat } else { Repeat::None }.as_str()
+                    if t.due_at.is_some() {
+                        t.repeat
+                    } else {
+                        Repeat::None
+                    }
+                    .as_str()
                 ],
             )
         })?;
@@ -726,8 +736,12 @@ impl Db {
         self.require_task(id)?;
         tools::validate_due(until, now())?;
         self.with(|c| {
+            // A repeating one remembers its usual time, so the next
+            // occurrence after the snooze is back on schedule.
             c.execute(
-                "UPDATE tasks SET due_at = ?2, notified_at = NULL, completed_at = NULL WHERE id = ?1",
+                "UPDATE tasks SET series_due = CASE WHEN repeat != 'none'
+                    THEN COALESCE(series_due, due_at) ELSE NULL END,
+                 due_at = ?2, notified_at = NULL, completed_at = NULL WHERE id = ?1",
                 params![id, ts(&until)],
             )
         })?;
@@ -767,13 +781,23 @@ impl Db {
         tz: &Tz,
     ) -> Result<()> {
         let task = self.require_task(id)?;
-        let next = task
-            .due_at
+        // Step from the usual time when this one was snoozed.
+        let series: Option<String> = self.with(|c| {
+            c.query_row(
+                "SELECT series_due FROM tasks WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+        })?;
+        let next = series
+            .as_deref()
+            .map(parse_ts)
+            .or(task.due_at)
             .and_then(|d| next_occurrence(d, task.repeat, at, tz));
         self.with(|c| {
             match next {
                 Some(n) => c.execute(
-                    "UPDATE tasks SET due_at = ?2, notified_at = NULL WHERE id = ?1",
+                    "UPDATE tasks SET due_at = ?2, notified_at = NULL, series_due = NULL WHERE id = ?1",
                     params![id, ts(&n)],
                 ),
                 None => c.execute(
@@ -1258,6 +1282,32 @@ mod v2_tests {
         let cest = FixedOffset::east_opt(2 * 3600).unwrap();
         let n = next_occurrence(fri, Repeat::Daily, after, &cest).unwrap();
         assert_eq!(n.with_timezone(&cest).format("%H:%M").to_string(), "11:00");
+    }
+
+    #[test]
+    fn a_snoozed_daily_reminder_comes_back_at_its_usual_time() {
+        let d = db();
+        let due = Utc.timestamp_opt(Utc::now().timestamp() + 300, 0).unwrap();
+        let t = d
+            .create_task(&NewTask {
+                title: "Pills".into(),
+                notes: None,
+                due_at: Some(due),
+                notification_enabled: true,
+                repeat: Repeat::Daily,
+            })
+            .unwrap();
+        let later = due + Duration::minutes(10);
+        d.snooze_task(&t.id, later).unwrap();
+        d.snooze_task(&t.id, later + Duration::minutes(5)).unwrap();
+        d.mark_notified_at(
+            &t.id,
+            later + Duration::minutes(5) + Duration::seconds(1),
+            &FixedOffset::east_opt(0).unwrap(),
+        )
+        .unwrap();
+        let t = d.get_task(&t.id).unwrap().unwrap();
+        assert_eq!(t.due_at, Some(due + Duration::days(1)));
     }
 
     #[test]

@@ -41,13 +41,19 @@ export default function ClipboardTab() {
   const [search, setSearch] = useState("");
   useEffect(() => {
     if (!enabled) return;
+    // An answer for a filter no longer chosen isn't shown.
+    let live = true;
     const load = () =>
       void host()
         .clipsList(filter === "all" ? undefined : filter)
-        .then(setClips)
+        .then((c) => live && setClips(c))
         .catch(() => {});
     load();
-    return host().onDataChanged((s) => (s === "clipboard" || s === "everything") && load());
+    const off = host().onDataChanged((s) => (s === "clipboard" || s === "everything") && load());
+    return () => {
+      live = false;
+      off();
+    };
   }, [enabled, filter]);
   if (!enabled) return <Enable />;
   const q = search.trim().toLowerCase();

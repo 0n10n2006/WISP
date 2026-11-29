@@ -45,7 +45,7 @@ the security model, and [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for testing.
 | v0.2.16: held voice keys no longer drop questions or turn dictation into shortcuts       | ✅    |
 | v0.2.17: review fixes: slow taps, questions not hijacked, faster history and file index  | ✅    |
 | v0.2.18: Automatic model choice that follows Google's newest Gemini Flash                | ✅    |
-| v0.2.19: speed build, ~40 bug fixes from review (voice, bar, calc, settings, security)    | ✅    |
+| v0.2.19: speed build, ~40 bug fixes from review (voice, bar, calc, settings, security)   | ✅    |
 
 What's left is the manual Windows 11 smoke test in `docs/TEST_PLAN.md`.
 

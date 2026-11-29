@@ -1,3 +1,4 @@
+import { toWispError } from "../services/errors";
 import { host } from "../services/host";
 import { useDueReminders } from "../state/assist";
 import { toast } from "../state/toast";
@@ -20,23 +21,30 @@ export function ReminderBanner() {
             <div className="banner-actions">
               <button
                 className="btn btn-small"
-                onClick={() => {
-                  dismiss(t.id);
+                // The banner goes once it worked; if not, it stays and says so.
+                onClick={() =>
                   void host()
                     .taskComplete(t.id, true)
-                    .then(() => toast("Marked done", "success"));
-                }}
+                    .then(() => {
+                      dismiss(t.id);
+                      toast("Marked done", "success");
+                    })
+                    .catch((e) => toast(toWispError(e).message, "warning"))
+                }
               >
                 <Icon name="check" size={14} /> Done
               </button>
               <button
                 className="btn btn-small btn-ghost"
-                onClick={() => {
-                  dismiss(t.id);
+                onClick={() =>
                   void host()
                     .taskSnooze(t.id, new Date(Date.now() + 10 * 60_000).toISOString())
-                    .then(() => toast("Snoozed for 10 minutes"));
-                }}
+                    .then(() => {
+                      dismiss(t.id);
+                      toast("Snoozed for 10 minutes");
+                    })
+                    .catch((e) => toast(toWispError(e).message, "warning"))
+                }
               >
                 Snooze 10 min
               </button>

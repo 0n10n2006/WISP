@@ -274,7 +274,7 @@ function fromCelsius(c: number, u: string): number {
 }
 
 const CONVERT =
-  /^(.+?)\s*([a-z°/²][a-z0-9°/² ]*?)\s+(?:in|to|as|into|=)\s+([a-z°/²][a-z0-9°/² ]*)$/i;
+  /^(.+?)\s*([a-z°/²][a-z°/² ]*?\d?)\s+(?:in|to|as|into|=)\s+([a-z°/²][a-z°/² ]*\d?)$/i;
 
 function unit(name: string): Unit | undefined {
   const n = name.trim().replace(/²/g, "2");

@@ -405,6 +405,8 @@ pub fn agents_list(state: State<'_, AppState>) -> CmdResult<Vec<AgentJob>> {
 
 #[tauri::command]
 pub fn agent_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+    // A job still running stops first (it would keep using quota).
+    crate::agents::cancel(&app, &id);
     // Remove the file it wrote, too (only if it's still Wisp's).
     if let Some(path) = state
         .db
