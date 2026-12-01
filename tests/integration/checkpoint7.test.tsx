@@ -77,7 +77,7 @@ describe("settings additions", () => {
     await setupMockHost({ withKey: true, onboarded: true, windowKind: "settings" });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(await screen.findByRole("tab", { name: "Search & actions" }));
     await user.click(screen.getByRole("button", { name: /find installed apps/i }));
     await user.type(
       await screen.findByRole("searchbox", { name: /search installed apps/i }),
@@ -97,7 +97,7 @@ describe("settings additions", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Reminders" }));
+    await user.click(await screen.findByRole("tab", { name: "Reminders & memory" }));
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: /edit "old title"/i });
     const title = within(form).getByLabelText("Title");

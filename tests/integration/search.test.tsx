@@ -157,7 +157,7 @@ describe("Settings → Search", () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Search" }));
+    await user.click(await screen.findByRole("tab", { name: "Search & actions" }));
     expect(await screen.findByText(/Found: Chrome, Edge, Firefox/)).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Web search shortcuts" });
     expect(within(list).getByText("Google")).toBeInTheDocument();

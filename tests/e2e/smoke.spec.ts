@@ -66,9 +66,9 @@ test("settings: onboarding is shown first", async ({ page }) => {
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/settings-general.png`, fullPage: true });
-  await page.getByRole("tab", { name: "Shortcuts" }).click();
+  await page.getByRole("tab", { name: "Voice & shortcuts" }).click();
   if (shots) await page.screenshot({ path: `${shots}/settings-shortcuts.png`, fullPage: true });
-  await page.getByRole("tab", { name: "Privacy" }).click();
+  await page.getByRole("tab", { name: "Privacy & data" }).click();
   if (shots) await page.screenshot({ path: `${shots}/settings-privacy.png`, fullPage: true });
 });
 

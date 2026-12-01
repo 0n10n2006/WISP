@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/preact";
+import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { App } from "../../src/App";
 import { useSettings } from "../../src/state/settings";
@@ -45,7 +45,7 @@ describe("settings window", () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Shortcuts" }));
+    await user.click(await screen.findByRole("tab", { name: "Voice & shortcuts" }));
     const dictation = screen.getByRole("button", { name: /^dictation:/i });
     await user.click(dictation);
     await user.keyboard("{Control>}{Alt>}[Space]{/Alt}{/Control}");
@@ -115,7 +115,7 @@ describe("settings window", () => {
     const launch = vi.spyOn(h, "launchItem");
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Voice & dictation" }));
+    await user.click(await screen.findByRole("tab", { name: "Voice & shortcuts" }));
     expect(screen.getByText(/listens with Windows' speech recognition/i)).toBeInTheDocument();
     expect(screen.queryByText(/whisper/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open Windows speech settings" }));
@@ -124,11 +124,35 @@ describe("settings window", () => {
     );
   });
 
+  it("maps old tab ids to their category and moves between categories with arrows", async () => {
+    const h = await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
+    const user = userEvent.setup();
+    render(<App />);
+    const general = await screen.findByRole("tab", { name: "General" });
+    expect(general).toHaveAttribute("aria-selected", "true");
+
+    await act(() => h.openSettings("shortcuts"));
+    const voice = screen.getByRole("tab", { name: "Voice & shortcuts" });
+    expect(voice).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /save shortcuts/i })).toBeInTheDocument();
+
+    voice.focus();
+    await user.keyboard("{ArrowDown}");
+    const search = screen.getByRole("tab", { name: "Search & actions" });
+    expect(search).toHaveFocus();
+    expect(search).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("radio", { name: "Only when it's risky" })).toBeInTheDocument();
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "About" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Home}");
+    expect(general).toHaveAttribute("aria-selected", "true");
+  });
+
   it("chooses when Wisp asks before acting", async () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(await screen.findByRole("tab", { name: "Search & actions" }));
     expect(screen.getByRole("radio", { name: "Only when it's risky" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Always" }));
     await waitFor(() =>
