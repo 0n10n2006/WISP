@@ -14,8 +14,11 @@ use wisp_core::{ErrorCode, WispError};
 
 /// Same limit as Copy.
 const MAX_INSERT_CHARS: usize = MAX_COPY_CHARS * 5;
-/// How long the pasting app gets to read the clipboard before it's restored.
-const RESTORE_AFTER: Duration = Duration::from_millis(500);
+/// How long the pasting app gets to read the clipboard before it's restored
+/// (SendInput only queues the keys: a busy app may read it late).
+// ponytail: fixed wait; watching the clipboard sequence number for the
+// app's read would be exact if busy apps still miss it.
+const RESTORE_AFTER: Duration = Duration::from_millis(1500);
 
 fn check_len(text: &str) -> CmdResult<()> {
     if text.trim().is_empty() {

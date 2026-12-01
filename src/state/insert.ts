@@ -19,8 +19,13 @@ export const useInsertTarget = create<InsertState>((set) => ({
   },
 }));
 
+/** Set while an insert runs: a held Alt+Enter or a double click pastes once. */
+let inserting = false;
+
 /** Paste `text` into the app the user came from; if that fails, copy it. */
 export async function insertText(text: string): Promise<void> {
+  if (inserting) return;
+  inserting = true;
   try {
     await host().insertText(text);
   } catch (e) {
@@ -31,5 +36,7 @@ export async function insertText(text: string): Promise<void> {
     } catch {
       toast(why, "warning", 3500);
     }
+  } finally {
+    inserting = false;
   }
 }

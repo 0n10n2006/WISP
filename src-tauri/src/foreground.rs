@@ -1,36 +1,46 @@
 //! Remember which app the user was in before Wisp took focus, so voice
 //! typing can go back there. Windows-only; elsewhere nothing is tracked.
 
+/// A window, and the process that owned it when it was saved: Windows reuses
+/// window handles, so a handle alone could later name another app's window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Target(isize);
+pub struct Target {
+    hwnd: isize,
+    pid: u32,
+}
 
 impl Target {
+    fn of(hwnd: isize) -> Self {
+        Target {
+            hwnd,
+            pid: imp::pid_of(hwnd),
+        }
+    }
     pub fn from_id(id: i64) -> Self {
-        Target(id as isize)
+        Target::of(id as isize)
     }
     /// The window's id, as `desktop` uses it.
     pub fn id(self) -> i64 {
-        self.0 as i64
+        self.hwnd as i64
     }
 }
 
 /// The last real app window (not Wisp, not the taskbar or desktop) that came
 /// to the front, kept up to date by the foreground hook in `desktop`.
-static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static LAST_APP: std::sync::Mutex<Option<Target>> = std::sync::Mutex::new(None);
 
 pub fn remember(t: Target) {
-    LAST_APP.store(t.0, std::sync::atomic::Ordering::Relaxed);
+    *LAST_APP.lock().expect("last app") = Some(t);
 }
 
 /// The app the user is working in: the real app in front, else the last one
 /// that was (Wisp or the shell may be in front right now).
 pub fn last_app() -> Option<Target> {
     if let Some(t) = crate::desktop::real_app_in_front() {
-        return Some(Target(t));
+        return Some(Target::of(t));
     }
-    let id = LAST_APP.load(std::sync::atomic::Ordering::Relaxed);
-    let t = Target(id);
-    (id != 0 && is_valid(t)).then_some(t)
+    let t = (*LAST_APP.lock().expect("last app"))?;
+    is_valid(t).then_some(t)
 }
 
 #[cfg(windows)]
@@ -42,7 +52,14 @@ mod imp {
     };
 
     fn hwnd(t: Target) -> HWND {
-        HWND(t.0 as *mut core::ffi::c_void)
+        HWND(t.hwnd as *mut core::ffi::c_void)
+    }
+
+    /// The process that owns a window (0 when it's gone).
+    pub fn pid_of(h: isize) -> u32 {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(HWND(h as *mut core::ffi::c_void), Some(&mut pid)) };
+        pid
     }
 
     pub fn current() -> Option<Target> {
@@ -56,11 +73,16 @@ mod imp {
         if pid == std::process::id() {
             return None;
         }
-        Some(Target(h.0 as isize))
+        Some(Target {
+            hwnd: h.0 as isize,
+            pid,
+        })
     }
 
+    /// Still open, and still the same app's window.
     pub fn is_valid(t: Target) -> bool {
-        unsafe { IsWindow(Some(hwnd(t))).as_bool() }
+        let open = unsafe { IsWindow(Some(hwnd(t))).as_bool() };
+        open && t.pid != 0 && pid_of(t.hwnd) == t.pid
     }
 
     /// Executable name of the window's process, e.g. "code" (local only).
@@ -105,6 +127,9 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::Target;
+    pub fn pid_of(_h: isize) -> u32 {
+        0
+    }
     pub fn current() -> Option<Target> {
         None
     }

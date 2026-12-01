@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { App } from "../../src/App";
-import { useInsertTarget } from "../../src/state/insert";
+import { insertText, useInsertTarget } from "../../src/state/insert";
 import { setupMockHost } from "../helpers";
 
 async function openBar() {
@@ -80,5 +80,24 @@ describe("Insert into the app I came from", () => {
     await user.keyboard("{Alt>}{Enter}{/Alt}");
     await waitFor(() => expect(copy).toHaveBeenCalledWith("84"));
     expect(await screen.findByText(/copied instead/i)).toBeInTheDocument();
+  });
+
+  it("pastes once when Insert is pressed again before the first finishes", async () => {
+    const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "island" });
+    let finish = () => {};
+    const insert = vi
+      .spyOn(h, "insertText")
+      .mockImplementation(() => new Promise<void>((done) => (finish = done)));
+    const first = insertText("hello");
+    void insertText("hello");
+    void insertText("hello");
+    finish();
+    await first;
+    expect(insert).toHaveBeenCalledTimes(1);
+    // Once it's done, the next one goes through.
+    const again = insertText("hello");
+    finish();
+    await again;
+    expect(insert).toHaveBeenCalledTimes(2);
   });
 });
