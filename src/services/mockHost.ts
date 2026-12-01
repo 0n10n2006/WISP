@@ -723,6 +723,15 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
     windowKind: () => kind,
     initialTab: () => params.get("tab"),
 
+    // In a browser the page follows prefers-color-scheme instead.
+    systemTheme: async () => ({
+      appsLight: !(window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true),
+      systemLight: false,
+      accent: "#0078d4",
+      material: false,
+    }),
+    onSystemTheme: () => () => {},
+
     getSettings: async () => snapshot(),
     updateSettings: async (patch: DeepPartial<Settings>) => {
       settings = validate(deepMerge(settings, patch));

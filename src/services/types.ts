@@ -129,7 +129,17 @@ export function chordLabel(c: HoldChord): string {
 }
 
 export type Tone = "concise" | "friendly" | "professional";
-export type Accent = "cyan" | "lavender" | "ember" | "mint" | "custom";
+export type Accent = "windows" | "cyan" | "lavender" | "ember" | "mint" | "custom";
+
+/** The Windows look, sent live by the host as it changes. */
+export interface SystemTheme {
+  appsLight: boolean;
+  systemLight: boolean;
+  /** Windows accent colour, `#rrggbb`. */
+  accent: string | null;
+  /** Mica/Acrylic can show (Windows 11, transparency effects on). */
+  material: boolean;
+}
 export type NotchPosition = "left" | "center" | "right";
 export type SliverStyle = "glow" | "subtle" | "hidden";
 export type NotchStyle = "notch" | "ball";
@@ -296,7 +306,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardHistory: false,
   weatherPlace: null,
   persona: { tone: "concise", instructions: "" },
-  accent: "cyan",
+  accent: "windows",
   starredApps: [],
   focusMinutes: 25,
   recentWallpapers: [],

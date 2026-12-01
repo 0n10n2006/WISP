@@ -212,8 +212,8 @@ mod imp {
                 }
             }
             HoldEvent::Tap(_) | HoldEvent::Stop(_) => {
-                // Remember the app in front: dictation types into it.
-                if let Some(t) = crate::foreground::current() {
+                // Remember the app the user is in: dictation types into it.
+                if let Some(t) = crate::foreground::last_app() {
                     *app.state::<AppState>()
                         .insert_target
                         .lock()

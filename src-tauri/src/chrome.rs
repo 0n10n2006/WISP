@@ -1,5 +1,5 @@
 //! Window chrome details: no OS border or rounded corners on the notch
-//! windows, and a Settings title bar that matches Wisp's theme.
+//! windows, and a Settings title bar and Mica backdrop that match the theme.
 
 use tauri::WebviewWindow;
 use wisp_core::settings::Theme;
@@ -36,7 +36,8 @@ pub fn borderless(win: &WebviewWindow) {
 #[cfg(not(windows))]
 pub fn borderless(_win: &WebviewWindow) {}
 
-/// The native title bar follows Wisp's theme setting (System = Windows).
+/// The native title bar follows Wisp's theme setting (System = Windows), and
+/// the Settings window gets Windows 11's Mica behind it when it can show.
 pub fn apply_theme(win: &WebviewWindow, theme: Theme) {
     let t = match theme {
         Theme::Dark => Some(tauri::Theme::Dark),
@@ -44,4 +45,38 @@ pub fn apply_theme(win: &WebviewWindow, theme: Theme) {
         Theme::System => None,
     };
     let _ = win.set_theme(t);
+    mica(win, crate::system_theme::get().material);
 }
+
+/// Mica behind the whole window, or none (Windows 10, transparency off):
+/// the page then paints its own solid background.
+#[cfg(windows)]
+fn mica(win: &WebviewWindow, on: bool) {
+    use tauri::window::{Color, Effect, EffectsBuilder};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows::Win32::UI::Controls::MARGINS;
+    let Ok(h) = win.hwnd() else { return };
+    // The window isn't created transparent, so let the backdrop show through
+    // the client area by extending the frame over all of it.
+    let m = if on { -1 } else { 0 };
+    let margins = MARGINS {
+        cxLeftWidth: m,
+        cxRightWidth: m,
+        cyTopHeight: m,
+        cyBottomHeight: m,
+    };
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(HWND(h.0), &margins);
+    }
+    if on {
+        let _ = win.set_effects(EffectsBuilder::new().effect(Effect::Mica).build());
+        let _ = win.set_background_color(Some(Color(0, 0, 0, 0)));
+    } else {
+        let _ = win.set_effects(None);
+        let _ = win.set_background_color(None);
+    }
+}
+
+#[cfg(not(windows))]
+fn mica(_win: &WebviewWindow, _on: bool) {}

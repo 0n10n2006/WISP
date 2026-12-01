@@ -55,6 +55,7 @@ import type {
   PowerAction,
   SpeedResult,
   StatsSnapshot,
+  SystemTheme,
   WallpaperInfo,
   Weather,
   WeatherPlace,
@@ -75,6 +76,9 @@ export interface Host {
   readonly kind: "tauri" | "mock";
   windowKind(): WindowKind;
   initialTab(): string | null;
+
+  systemTheme(): Promise<SystemTheme>;
+  onSystemTheme(cb: (t: SystemTheme) => void): Unsubscribe;
 
   getSettings(): Promise<SettingsSnapshot>;
   updateSettings(patch: DeepPartial<Settings>): Promise<SettingsSnapshot>;

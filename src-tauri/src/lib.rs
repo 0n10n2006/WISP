@@ -160,6 +160,7 @@ pub fn run() {
                 selftest::mark("shortcuts");
             });
             watch::spawn(handle.clone());
+            system_theme::spawn(handle.clone());
             fileindex::spawn(handle.clone());
             clipboard_history::spawn(handle.clone());
             hotkeys::set_enabled(settings.hold_to_talk && settings.voice_enabled);
@@ -255,6 +256,7 @@ pub fn run() {
             commands::settings::remove_api_key,
             commands::settings::list_models,
             commands::settings::test_connection,
+            system_theme::system_theme,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,
