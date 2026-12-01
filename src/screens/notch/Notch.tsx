@@ -25,6 +25,13 @@ const Bar = lazyWithPreload(() => import("./Bar"));
 /** How long the peek waits after the pointer leaves before folding away
  * (just enough to forgive brushing past the edge). */
 export const FOLD_DELAY_MS = 120;
+export const MAXIMISED_PEEK_DELAY_MS = 250;
+
+/** A maximised app gets a deliberate hover so a pointer crossing its tabs
+ * cannot accidentally expose the island. */
+export function peekDelay(compact: boolean): number {
+  return compact ? MAXIMISED_PEEK_DELAY_MS : 0;
+}
 
 function Idle() {
   const mode = useNotch((n) => n.mode);
@@ -33,11 +40,20 @@ function Idle() {
   const sticky = useVoice((v) => v.listening);
   const sliverStyle = useSettings((s) => s.snapshot?.settings.sliverStyle ?? "glow");
   const ball = useSettings((s) => s.snapshot?.settings.notchStyle === "ball");
+  const compact = document.documentElement.dataset.compactSliver === "true";
 
   const peek = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    if (useNotch.getState().mode === "sliver") void changeMode("peek");
-  }, []);
+    const delay = peekDelay(compact);
+    if (!delay) {
+      if (useNotch.getState().mode === "sliver") void changeMode("peek");
+      return;
+    }
+    leaveTimer.current = setTimeout(() => {
+      leaveTimer.current = null;
+      if (useNotch.getState().mode === "sliver") void changeMode("peek");
+    }, delay);
+  }, [compact]);
   const unpeek = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
     leaveTimer.current = setTimeout(() => {
@@ -104,7 +120,7 @@ function SliverGlow() {
   return (
     <span className="sliver" aria-hidden>
       {progress !== null && (
-        <span className="sliver-progress" style={{ width: `${progress * 100}%` }} />
+        <span className="sliver-progress" style={{ "--sliver-progress": progress } as React.CSSProperties} />
       )}
     </span>
   );
@@ -166,7 +182,10 @@ export function Notch() {
     const h = host();
     const setMode = useNotch.getState().setMode;
     const offs = [
-      h.onIslandLayout((l) => setMode(l.mode)),
+      h.onIslandLayout((l) => {
+        document.documentElement.dataset.compactSliver = String(l.mode === "sliver" && l.height <= 3);
+        setMode(l.mode);
+      }),
       h.onFocusPrompt(() => {
         setMode("open");
         h.prewarm();

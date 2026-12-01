@@ -39,6 +39,8 @@ export function shortcutLabel(accel: string): string {
 const MAX_BAR_HEIGHT = 620;
 /** Room below the bar for its shadow (must match `.notch-mode-open` padding). */
 const SHADOW_ROOM = 26;
+/** Let surface motion settle before asking Windows for a new rectangle. */
+const RESIZE_SETTLE_MS = 120;
 
 function settingsTabFor(code: string): string {
   if (code === "permission_denied") return "privacy";
@@ -317,6 +319,7 @@ export default function Bar() {
     // The window already opened at the remembered height.
     let last = lastHeight() ?? 0;
     let frame = 0;
+    let settle: ReturnType<typeof setTimeout> | null = null;
     let candidate = 0;
     let stableFrames = 0;
     const report = (h: number) => {
@@ -334,7 +337,8 @@ export default function Bar() {
       } else stableFrames += 1;
       if (stableFrames >= 1) {
         frame = 0;
-        report(h);
+        if (settle) clearTimeout(settle);
+        settle = setTimeout(() => report(h), RESIZE_SETTLE_MS);
       } else frame = requestAnimationFrame(measure);
     };
     const schedule = () => {
@@ -346,6 +350,7 @@ export default function Bar() {
     return () => {
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
+      if (settle) clearTimeout(settle);
     };
   }, []);
 

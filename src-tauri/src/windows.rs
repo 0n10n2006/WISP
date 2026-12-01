@@ -18,6 +18,8 @@ pub const SETTINGS: &str = "settings";
 
 /// Logical sizes per mode (open height is chosen by the UI).
 pub const SLIVER: (f64, f64) = (180.0, 10.0);
+/// A maximised app needs a click-through-safe, almost invisible indicator.
+pub const COMPACT_SLIVER: (f64, f64) = (180.0, 3.0);
 /// The resting floating ball: the ball plus room for its glow.
 pub const BALL: (f64, f64) = (56.0, 56.0);
 /// Gap between the ball (and what grows from it) and the screen's edges.
@@ -177,6 +179,41 @@ pub fn resolve_request(current: NotchMode, requested: NotchMode) -> NotchMode {
     }
 }
 
+/// Logical window size for each island state. Keeping this pure makes the
+/// compact-sliver rule easy to test without a Windows window handle.
+pub fn size_for_mode(mode: NotchMode, ball: bool, maximised: bool, open_height: f64) -> (f64, f64) {
+    match mode {
+        NotchMode::Sliver if ball => BALL,
+        NotchMode::Sliver if maximised => COMPACT_SLIVER,
+        NotchMode::Sliver => SLIVER,
+        NotchMode::Peek => PEEK,
+        NotchMode::Open => (OPEN_WIDTH, open_height.max(OPEN_MIN_HEIGHT)),
+    }
+}
+
+/// Whether the app Wisp will return focus to fills the island's monitor.
+/// This is deliberately local to the island: a compact window has no
+/// transparent padding that could intercept browser tabs behind it.
+#[cfg(windows)]
+fn foreground_maximised_on_island_monitor(win: &WebviewWindow) -> bool {
+    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::IsZoomed;
+
+    let Some(target) = crate::foreground::last_app() else { return false };
+    let app = windows::Win32::Foundation::HWND(target.id() as *mut core::ffi::c_void);
+    let island = windows::Win32::Foundation::HWND(win.hwnd().ok().map_or(std::ptr::null_mut(), |h| h.0));
+    !app.0.is_null()
+        && !island.0.is_null()
+        && unsafe { IsZoomed(app) }.as_bool()
+        && unsafe { MonitorFromWindow(app, MONITOR_DEFAULTTONEAREST) }
+            == unsafe { MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST) }
+}
+
+#[cfg(not(windows))]
+fn foreground_maximised_on_island_monitor(_win: &WebviewWindow) -> bool {
+    false
+}
+
 /// Switch the island's mode. `height` (logical) is used for the open bar.
 pub fn set_mode(app: &AppHandle, mode: NotchMode, height: Option<f64>) -> IslandLayout {
     set_mode_at(app, mode, height, None)
@@ -201,9 +238,6 @@ fn set_mode_at(
     layout.expanded = mode == NotchMode::Open;
     let anchor = Anchor::from_settings(&settings);
     let logical = match mode {
-        NotchMode::Sliver if matches!(anchor, Anchor::Corner(_)) => BALL,
-        NotchMode::Sliver => SLIVER,
-        NotchMode::Peek => PEEK,
         NotchMode::Open => {
             if let Some(h) = height.filter(|h| h.is_finite()) {
                 layout.height = h.max(OPEN_MIN_HEIGHT);
@@ -211,9 +245,20 @@ fn set_mode_at(
             if layout.height < OPEN_MIN_HEIGHT {
                 layout.height = OPEN_MIN_HEIGHT;
             }
-            (OPEN_WIDTH, layout.height)
+            size_for_mode(mode, false, false, layout.height)
         }
+        _ => size_for_mode(
+            mode,
+            matches!(anchor, Anchor::Corner(_)),
+            foreground_maximised_on_island_monitor(&win),
+            layout.height,
+        ),
     };
+    // The UI uses this only as a compact-sliver flag. Open heights still
+    // carry their real content size.
+    if mode == NotchMode::Sliver {
+        layout.height = logical.1;
+    }
     // Never hold a lock across a window call: off the main thread those calls
     // wait for the main thread, which may itself be waiting for the lock.
     let staying_open = mode == NotchMode::Open && before.mode == NotchMode::Open;
@@ -450,6 +495,18 @@ mod tests {
         assert_eq!(resolve_request(Open, Peek), Open);
         assert_eq!(resolve_request(Open, Sliver), Sliver);
         assert_eq!(resolve_request(Peek, Open), Open);
+    }
+
+    #[test]
+    fn mode_sizes_hug_the_visible_shape() {
+        assert_eq!(size_for_mode(NotchMode::Sliver, false, false, 0.0), SLIVER);
+        assert_eq!(size_for_mode(NotchMode::Sliver, false, true, 0.0), COMPACT_SLIVER);
+        assert_eq!(size_for_mode(NotchMode::Sliver, true, true, 0.0), BALL);
+        assert_eq!(size_for_mode(NotchMode::Peek, false, false, 0.0), PEEK);
+        assert_eq!(
+            size_for_mode(NotchMode::Open, false, false, 20.0),
+            (OPEN_WIDTH, OPEN_MIN_HEIGHT)
+        );
     }
 
     #[test]

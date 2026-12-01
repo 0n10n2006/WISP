@@ -15,10 +15,18 @@
     0 0 0 1px rgb(255 255 255 / 0.08),
     0 0 10px -2px color-mix(in srgb, var(--accent-on-dark) 55%, transparent),
     0 3px 8px rgb(0 0 0 / 0.35);
-  transition:
-    transform var(--duration-fast) var(--ease),
-    box-shadow var(--duration-base) var(--ease);
+  transition: transform var(--duration-fast) var(--ease);
   animation: ball-in var(--duration-base) var(--ease);
+}
+.ball::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: inherit;
+  box-shadow: 0 0 14px 0 color-mix(in srgb, var(--accent-on-dark) 70%, transparent);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+  pointer-events: none;
 }
 .notch-idle:hover .ball,
 .notch-idle[data-state="listening"] .ball,
@@ -26,8 +34,12 @@
   transform: scale(1.06);
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.12),
-    0 0 14px 0 color-mix(in srgb, var(--accent-on-dark) 70%, transparent),
     0 3px 8px rgb(0 0 0 / 0.35);
+}
+.notch-idle:hover .ball::after,
+.notch-idle[data-state="listening"] .ball::after,
+.notch-idle[data-state="thinking"] .ball::after {
+  opacity: 1;
 }
 .notch-idle[data-style="ball"] {
   align-items: center;

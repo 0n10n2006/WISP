@@ -14,11 +14,13 @@
 }
 .voice-bars span {
   width: 3px;
-  height: 4px;
+  height: 12px;
   border-radius: 2px;
   background: currentColor;
   opacity: 0.5;
-  transition: height 0.15s ease;
+  transform: scaleY(0.34);
+  transform-origin: center;
+  transition: transform 0.15s ease;
 }
 .voice-meter-waiting .voice-bars span {
   animation: voice-wait 1.4s ease-in-out infinite;
@@ -50,10 +52,10 @@
 }
 @keyframes voice-hear {
   from {
-    height: 3px;
+    transform: scaleY(0.25);
   }
   to {
-    height: 12px;
+    transform: scaleY(1);
   }
 }
 .voice-done {
@@ -68,6 +70,6 @@
     animation: none !important;
   }
   .voice-meter-hearing .voice-bars span {
-    height: 10px;
+    transform: scaleY(0.84);
   }
 }

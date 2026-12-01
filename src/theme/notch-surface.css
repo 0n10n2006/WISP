@@ -18,10 +18,10 @@
   position: relative;
   display: block;
   width: 116px;
-  height: 4px;
+  height: min(4px, 100vh);
   border-radius: 0 0 4px 4px;
   background: linear-gradient(90deg, var(--accent-on-dark), var(--accent2-on-dark));
-  opacity: 0.7;
+  opacity: 0.18;
   overflow: hidden;
   transition: opacity var(--duration-base) var(--ease);
 }
@@ -36,7 +36,8 @@
 }
 .notch-idle:hover .sliver,
 .notch-idle[data-state="listening"] .sliver,
-.notch-idle[data-state="thinking"] .sliver {
+.notch-idle[data-state="thinking"] .sliver,
+.notch-idle[data-state="warning"] .sliver {
   opacity: 1;
 }
 .notch-idle:hover .sliver::after,
@@ -45,9 +46,12 @@
 }
 .sliver-progress {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0;
   background: rgb(255 255 255 / 0.8);
   mix-blend-mode: overlay;
+  transform: scaleX(var(--sliver-progress, 0));
+  transform-origin: left;
+  transition: transform var(--duration-base) var(--ease);
 }
 .notch-idle[data-state="warning"] .sliver {
   background: var(--palette-amber);
@@ -71,6 +75,7 @@
   font-size: var(--text-sm);
   box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5);
   animation: notch-in var(--duration-fast) var(--ease);
+  will-change: transform, opacity;
 }
 .peek .muted {
   color: var(--notch-muted);
@@ -125,6 +130,12 @@
     transform: translateY(-6px);
     opacity: 0;
   }
+}
+.peek {
+  animation-fill-mode: both;
+}
+.peek:not(:hover) {
+  will-change: auto;
 }
 
 /* ---------- Wisp mark ---------- */
