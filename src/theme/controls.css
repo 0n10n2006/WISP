@@ -1,0 +1,110 @@
+/* ---------- Buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-elevated);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  transition:
+    background var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn-primary {
+  background: var(--color-accent);
+  border-color: transparent;
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  border-color: var(--color-text);
+}
+.btn-danger {
+  background: var(--color-error);
+  border-color: transparent;
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+.btn-danger-ghost {
+  color: var(--color-error);
+  background: transparent;
+}
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn-small {
+  padding: 4px 10px;
+  font-size: var(--text-xs);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--color-surface-elevated);
+  color: var(--color-text);
+}
+.icon-btn-solid {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.icon-btn-solid:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  filter: brightness(1.08);
+}
+.icon-btn-solid:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.icon-btn.stop {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* Motion: disabled entirely in reduced-motion mode. */
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  transition-duration: 0.01ms !important;
+  animation: none !important;
+}
+
+.setup-card {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+.setup-card p {
+  margin: 2px 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
