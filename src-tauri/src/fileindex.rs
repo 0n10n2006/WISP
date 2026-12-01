@@ -467,12 +467,10 @@ fn watch(app: &AppHandle, tx: &mpsc::Sender<Msg>) -> Option<notify::RecommendedW
     .ok()?;
     let state = app.state::<AppState>();
     let roots = roots_for(app, &state.settings());
-    // A folder inside a watched drive is already covered by it.
-    for r in roots.iter().filter(|r| {
-        !roots
-            .iter()
-            .any(|o| o.path != r.path && r.path.starts_with(&o.path))
-    }) {
+    // User folders keep their own watch even inside a watched drive: a busy
+    // drive overflows its buffer, theirs stays reliable. Repeats collapse
+    // in `pending`.
+    for r in &roots {
         let _ = w.watch(&r.path, RecursiveMode::Recursive);
     }
     Some(w)

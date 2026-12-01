@@ -990,7 +990,7 @@ impl FileIndex {
         let Some(v) = m.embed(&q.words.join(" ")) else {
             return Ok(Vec::new());
         };
-        let terms = self.terms()?;
+        let terms = self.terms(false)?;
         let related: Vec<(String, f32)> = terms
             .near(&v, MAX_RELATED + q.words.len(), MIN_SIMILARITY)
             .into_iter()
@@ -1024,12 +1024,13 @@ impl FileIndex {
     /// Build the words for search by meaning now (after indexing), so the
     /// first query doesn't wait for it.
     pub fn warm_terms(&self) {
-        let _ = self.terms();
+        let _ = self.terms(true);
     }
 
-    /// The embedded words of the index, rebuilt when it has changed (at
-    /// most every [`TERMS_REFRESH`]).
-    fn terms(&self) -> Result<std::sync::Arc<crate::semantic::Terms>> {
+    /// The embedded words of the index, rebuilt when it has changed: at
+    /// once when `now` (after indexing), else at most every [`TERMS_REFRESH`]
+    /// so typing never waits on it.
+    fn terms(&self, now: bool) -> Result<std::sync::Arc<crate::semantic::Terms>> {
         let mut cache = self
             .terms
             .lock()
@@ -1037,7 +1038,7 @@ impl FileIndex {
         let changes = self.with(|c| Ok(c.total_changes()))?;
         let stale = match cache.built {
             None => true,
-            Some(at) => cache.changes != changes && at.elapsed() >= TERMS_REFRESH,
+            Some(at) => cache.changes != changes && (now || at.elapsed() >= TERMS_REFRESH),
         };
         if stale {
             let words = self.with(|c| {
@@ -1382,6 +1383,21 @@ mod tests {
         assert!(found.contains(&"Holiday".to_string()), "{found:?}");
         assert!(found.contains(&"beach.jpg".to_string()), "{found:?}");
         assert!(!found.contains(&"kernel.txt".to_string()));
+        // Words added after a warm-up are found once it's warmed again
+        // (as the indexer does after each pass).
+        idx.warm_terms();
+        idx.upsert(
+            &[entry("/d/Trip", "Trip", "Documents", FileKind::Folder)],
+            2,
+        )
+        .unwrap();
+        assert!(!names("journey").contains(&"Trip".to_string()));
+        idx.warm_terms();
+        assert!(
+            names("journey").contains(&"Trip".to_string()),
+            "{:?}",
+            names("journey")
+        );
         // The kind still filters; a half-typed word isn't widened.
         assert_eq!(names("vacation photos"), vec!["beach.jpg".to_string()]);
         assert!(names("vaca").iter().all(|n| n.starts_with("vacation")));
