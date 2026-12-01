@@ -35,10 +35,18 @@ export function rememberBarHeight(h: number): void {
  * window. If the host can't (an error, or no answer), the UI goes back to
  * what is really on screen and says so, instead of silently doing nothing.
  */
+const SIZE_RANK: Record<NotchMode, number> = { sliver: 0, peek: 1, open: 2 };
+let modeRequest = 0;
+
 export async function changeMode(mode: NotchMode, height?: number): Promise<boolean> {
   const notch = useNotch.getState();
   const before = notch.mode;
-  notch.setMode(mode);
+  const request = ++modeRequest;
+  // Growing: the window resizes first and the surface animates in once it
+  // has room. Shrinking: the surface switches now (it already played its
+  // fold motion, see `foldThen`) and the window follows.
+  const grows = SIZE_RANK[mode] > SIZE_RANK[before];
+  if (!grows) notch.setMode(mode);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const layout = await Promise.race([
@@ -51,7 +59,10 @@ export async function changeMode(mode: NotchMode, height?: number): Promise<bool
       }),
     ]);
     // The host may keep a different mode (e.g. the bar is already open).
-    if (layout && layout.mode !== mode) useNotch.getState().setMode(layout.mode);
+    // A newer request wins over this one.
+    const shown = layout?.mode ?? mode;
+    if (request === modeRequest && useNotch.getState().mode !== shown)
+      useNotch.getState().setMode(shown);
     return true;
   } catch (e) {
     const err = toWispError(e);
@@ -88,18 +99,47 @@ export function idleForLeave(query: string, messages: number): boolean {
   return !query.trim() && messages === 0;
 }
 
+/** How long the peek or bar takes to fold away (matches `notch-out`). */
+export const FOLD_MOTION_MS = 120;
+
+let folding: ReturnType<typeof setTimeout> | null = null;
+
+/** Stop a fold that's still playing (the pointer came back). */
+export function cancelFold(): void {
+  if (folding) clearTimeout(folding);
+  folding = null;
+  delete document.documentElement.dataset.folding;
+}
+
+/**
+ * Play the fold-away motion inside the window, then run `then` (which
+ * shrinks the window). The window never resizes while the surface moves.
+ */
+export function foldThen(then: () => void): void {
+  cancelFold();
+  if (document.documentElement.dataset.motion === "reduced") return then();
+  document.documentElement.dataset.folding = "";
+  folding = setTimeout(() => {
+    cancelFold();
+    then();
+  }, FOLD_MOTION_MS);
+}
+
 export function openBar(): void {
+  cancelFold();
   if (useNotch.getState().mode !== "open") void changeMode("open", lastHeight());
   host().prewarm();
 }
 
 export function closeBar(): void {
   useConfirm.getState().clear();
-  // Fold back locally too: the host only reports a layout change when its own
-  // mode changed, so the UI must never wait on it to leave "open".
-  useNotch.getState().setMode("sliver");
-  // Dismissed (Esc, mouse away): focus goes back to the app the user came from.
-  void host()
-    .hideIsland(true)
-    .catch((e: unknown) => host().reportError(`hide_island failed: ${toWispError(e).message}`));
+  foldThen(() => {
+    // Fold back locally too: the host only reports a layout change when its
+    // own mode changed, so the UI must never wait on it to leave "open".
+    useNotch.getState().setMode("sliver");
+    // Dismissed (Esc, mouse away): focus goes back to the app the user came from.
+    void host()
+      .hideIsland(true)
+      .catch((e: unknown) => host().reportError(`hide_island failed: ${toWispError(e).message}`));
+  });
 }

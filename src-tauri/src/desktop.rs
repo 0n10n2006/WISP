@@ -178,6 +178,7 @@ mod imp {
             exe_path: exe_path(pid),
             class,
             same_monitor,
+            maximised,
         }
     }
 

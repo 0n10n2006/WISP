@@ -3,6 +3,7 @@
    in a corner of the screen. The peek and the bar then float as rounded
    panels that open out of that corner (the window is placed by the host). */
 .ball {
+  position: relative;
   display: grid;
   place-items: center;
   width: 40px;
@@ -18,10 +19,11 @@
   transition: transform var(--duration-fast) var(--ease);
   animation: ball-in var(--duration-base) var(--ease);
 }
+/* The stronger glow sits on its own layer; only its opacity changes. */
 .ball::after {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: 0;
   border-radius: inherit;
   box-shadow: 0 0 14px 0 color-mix(in srgb, var(--accent-on-dark) 70%, transparent);
   opacity: 0;
@@ -32,13 +34,11 @@
 .notch-idle[data-state="listening"] .ball,
 .notch-idle[data-state="thinking"] .ball {
   transform: scale(1.06);
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.12),
-    0 3px 8px rgb(0 0 0 / 0.35);
 }
 .notch-idle:hover .ball::after,
 .notch-idle[data-state="listening"] .ball::after,
-.notch-idle[data-state="thinking"] .ball::after {
+.notch-idle[data-state="thinking"] .ball::after,
+.notch-idle[data-attention] .ball::after {
   opacity: 1;
 }
 .notch-idle[data-style="ball"] {
@@ -70,6 +70,8 @@ html[data-notch="ball"] .bar-wrap::after {
 html[data-notch="ball"] .peek {
   width: calc(100% - 12px);
   height: calc(100% - 12px);
+  max-width: 388px;
+  max-height: 46px;
   border-radius: 18px;
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.06),
@@ -100,6 +102,16 @@ html[data-notch="ball"][data-corner="bottom-right"] :is(.peek, .bar-wrap) {
 }
 @keyframes ball-panel-in {
   from {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+}
+/* Folding back into the ball (see notch-surface.css). */
+html[data-folding][data-notch="ball"] :is(.peek, .bar-wrap) {
+  animation-name: ball-panel-out;
+}
+@keyframes ball-panel-out {
+  to {
     transform: scale(0.92);
     opacity: 0;
   }

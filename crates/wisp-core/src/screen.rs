@@ -31,6 +31,8 @@ pub struct ScreenFacts {
     pub class: String,
     /// The foreground window is on the same monitor as the notch.
     pub same_monitor: bool,
+    /// The foreground window is maximised (with a title bar).
+    pub maximised: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -155,6 +157,7 @@ mod tests {
             exe_path: path.into(),
             class: class.into(),
             same_monitor: same,
+            maximised: false,
         }
     }
 

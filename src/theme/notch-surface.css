@@ -14,12 +14,15 @@
   outline: 2px solid var(--accent-on-dark);
   outline-offset: 1px;
 }
+/* At rest a thin, nearly invisible accent line; it strengthens on hover or
+   when Wisp needs attention. 116×3 is also the compact window size
+   (COMPACT_SLIVER in windows.rs), so keep them in step. */
 .sliver {
   position: relative;
   display: block;
   width: 116px;
-  height: min(4px, 100vh);
-  border-radius: 0 0 4px 4px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
   background: linear-gradient(90deg, var(--accent-on-dark), var(--accent2-on-dark));
   opacity: 0.18;
   overflow: hidden;
@@ -37,8 +40,20 @@
 .notch-idle:hover .sliver,
 .notch-idle[data-state="listening"] .sliver,
 .notch-idle[data-state="thinking"] .sliver,
-.notch-idle[data-state="warning"] .sliver {
+.notch-idle[data-state="warning"] .sliver,
+.notch-idle[data-attention] .sliver {
   opacity: 1;
+}
+/* High contrast: a solid system-colour line, always visible. */
+@media (forced-colors: active) {
+  .sliver {
+    forced-color-adjust: none;
+    background: Highlight;
+    opacity: 1;
+  }
+  .sliver::after {
+    display: none;
+  }
 }
 .notch-idle:hover .sliver::after,
 .notch-idle[data-state="listening"] .sliver::after {
@@ -69,13 +84,16 @@
   box-sizing: border-box;
   width: calc(100% - 2 * var(--shoulder));
   height: calc(100% - 14px);
+  /* Never bigger than the peek window (PEEK in windows.rs): on peek → open
+     the window grows first, and the peek must not stretch for that frame. */
+  max-width: 376px;
+  max-height: 44px;
   padding: 0 16px 0 14px;
   border-radius: 0 0 18px 18px;
   background: var(--notch-bg);
   font-size: var(--text-sm);
   box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5);
   animation: notch-in var(--duration-fast) var(--ease);
-  will-change: transform, opacity;
 }
 .peek .muted {
   color: var(--notch-muted);
@@ -131,11 +149,17 @@
     opacity: 0;
   }
 }
-.peek {
-  animation-fill-mode: both;
+/* Folding away (control.ts `foldThen`): the surface leaves first, then the
+   host shrinks the window. will-change only while this runs. */
+html[data-folding] :is(.peek, .bar-wrap) {
+  animation: notch-out var(--duration-fast) var(--ease) forwards;
+  will-change: transform, opacity;
 }
-.peek:not(:hover) {
-  will-change: auto;
+@keyframes notch-out {
+  to {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
 }
 
 /* ---------- Wisp mark ---------- */

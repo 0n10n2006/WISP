@@ -312,7 +312,8 @@ export default function Bar() {
 
   // Size the window to the content so the bar never covers more than it
   // shows. Heights are reported only once they have been stable for two
-  // frames, snapped to 4 px, so opening causes at most one resize.
+  // frames, snapped to 4 px, and then only after a trailing pause, so the
+  // window never resizes while the surface is still moving.
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -329,7 +330,9 @@ export default function Bar() {
       void host().setIslandMode("open", h);
     };
     const measure = () => {
-      const raw = Math.min(Math.ceil(el.getBoundingClientRect().height), MAX_BAR_HEIGHT);
+      // Layout height, not the bounding box: an opening scale animation
+      // must never feed a half-grown height to the window.
+      const raw = Math.min(el.offsetHeight, MAX_BAR_HEIGHT);
       const h = Math.ceil((raw + SHADOW_ROOM) / 4) * 4;
       if (h !== candidate) {
         candidate = h;

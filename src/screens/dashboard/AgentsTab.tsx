@@ -109,7 +109,11 @@ export default function AgentsTab() {
                     aria-valuemin={0}
                     aria-valuemax={100}
                   >
-                    <span style={{ width: `${Math.max(6, j.progress * 100)}%` }} />
+                    <span
+                      style={
+                        { "--meter-value": Math.max(0.06, j.progress) } as React.CSSProperties
+                      }
+                    />
                   </div>
                 )}
               </div>
