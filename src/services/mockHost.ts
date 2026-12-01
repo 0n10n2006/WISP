@@ -947,7 +947,10 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
         const words = text.split(/(\s+)/);
         let streamed = "";
         for (const w of words) {
-          await sleep(tokenDelay, ctl.signal);
+          // No delay asked for (tests): stream without a timer per word, which
+          // a busy test machine can stretch into seconds.
+          if (tokenDelay > 0) await sleep(tokenDelay, ctl.signal);
+          else if (ctl.signal.aborted) throw err("cancelled", "Cancelled");
           streamed += w;
           onDelta(w);
         }
