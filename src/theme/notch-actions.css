@@ -1,0 +1,271 @@
+/* ---------- Lasso overlay ---------- */
+.overlay-lasso {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lasso-dim {
+  fill: rgb(0 0 0 / 0.5);
+}
+.lasso-line {
+  fill: none;
+  stroke: var(--palette-cyan);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgb(120 228 242 / 0.8));
+}
+.segmented-dark {
+  background: rgb(255 255 255 / 0.08);
+}
+.segmented-dark button {
+  color: #dfe7f2;
+}
+.segmented-dark button.on {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+
+/* ---------- Show me highlight ---------- */
+.highlight-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.highlight-box {
+  position: absolute;
+  border-radius: 10px;
+  border: 3px solid var(--palette-cyan);
+  box-shadow:
+    0 0 0 4px rgb(120 228 242 / 0.25),
+    0 0 24px rgb(120 228 242 / 0.6);
+  animation: highlight-pulse 1.2s var(--ease) 3;
+}
+.highlight-label {
+  position: absolute;
+  left: -3px;
+  bottom: calc(100% + 6px);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--palette-navy-950);
+  color: var(--palette-cyan);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.highlight-label.below {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+@keyframes highlight-pulse {
+  50% {
+    box-shadow:
+      0 0 0 10px rgb(120 228 242 / 0.12),
+      0 0 36px rgb(120 228 242 / 0.8);
+  }
+}
+
+/* Narrow open bar (large UI scale): stack cards. */
+@media (max-width: 640px) {
+  .today-grid,
+  .controls,
+  .agent-cards,
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+  .power-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ---------- Quick-help chips ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.chip:hover {
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+.overlay-bar > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* ---------- Restrained accents inside the notch ---------- */
+.bar-wrap .btn {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.07);
+}
+.bar-wrap .btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.12);
+}
+.bar-wrap .btn-primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.bar-wrap .btn-primary:hover:not(:disabled) {
+  background: var(--color-accent);
+  filter: brightness(1.08);
+}
+.bar-wrap .btn-ghost {
+  background: transparent;
+}
+.bar-wrap .btn-danger {
+  background: var(--color-error);
+  color: #1a0b0e;
+}
+.dash-tab.active {
+  color: var(--color-text);
+  background: rgb(255 255 255 / 0.1);
+  font-weight: 600;
+}
+.dash-tab.active .icon {
+  color: var(--color-accent);
+}
+.chip {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.05);
+}
+.chip:hover {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.1);
+}
+.chip-toggle {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.05);
+}
+.chip-toggle:hover {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.1);
+}
+.chip-toggle.on {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+.tile {
+  border-color: transparent;
+}
+.tile.on {
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+  color: var(--color-text);
+}
+.tile.on .icon,
+.tile.on small {
+  color: var(--color-accent);
+  opacity: 1;
+}
+.clip {
+  border-color: transparent;
+}
+.clip.pinned {
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+.week-day.active {
+  background: rgb(255 255 255 / 0.12);
+}
+.week-day.active,
+.week-day.active strong {
+  color: var(--color-text);
+}
+.week-day.today {
+  border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+.input {
+  border-color: transparent;
+}
+.input:focus {
+  border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+.todo-add select.input {
+  width: auto;
+}
+.weather .card-title .icon-btn {
+  opacity: 0;
+}
+.weather:hover .card-title .icon-btn,
+.weather .card-title .icon-btn:focus-visible {
+  opacity: 1;
+}
+.cmd-result.selected .cmd-result-icon {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  color: var(--color-accent);
+}
+.bar-wrap .icon-btn.stop {
+  background: rgb(255 255 255 / 0.9);
+  color: #0a0d16;
+}
+.bar-wrap .attachment,
+.bar-wrap .banner {
+  border-color: transparent;
+}
+.todo-add .input-time {
+  flex: 1 1 200px;
+  min-width: 200px;
+}
+/* Title, time and repeat line up: same height, same (borderless) frame. */
+.todo-add .input {
+  height: 34px;
+  border-color: transparent;
+}
+
+/* ---------- Idle styles (Settings → Notch) ---------- */
+.notch-idle[data-style="subtle"] .sliver {
+  background: rgb(160 170 190 / 0.55);
+  opacity: 0.6;
+}
+.notch-idle[data-style="subtle"] .sliver::after {
+  display: none;
+}
+/* Invisible until the pointer reaches the top edge (or something is live). */
+.notch-idle[data-style="hidden"] .sliver {
+  opacity: 0;
+}
+.notch-idle[data-style="hidden"]:hover .sliver,
+.notch-idle[data-style="hidden"][data-state="listening"] .sliver,
+.notch-idle[data-style="hidden"][data-state="thinking"] .sliver {
+  opacity: 1;
+}
+.tab-order input[type="checkbox"] {
+  accent-color: var(--color-accent);
+}
+
+/* ---------- Actions on a circled screen area ---------- */
+.capture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.capture-actions .chip {
+  padding: 3px 9px;
+}
+
+/* ---------- How to fold the bar away ---------- */
+.bar-hint {
+  margin: 0;
+  padding: 2px 16px 8px;
+  font-size: 10.5px;
+  color: var(--color-text-secondary);
+  opacity: 0.7;
+  text-align: right;
+  user-select: none;
+}
+

@@ -1,0 +1,174 @@
+/* ---------- Sliver & peek ---------- */
+.notch-idle {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+}
+.notch-idle:focus-visible .peek,
+.notch-idle:focus-visible .sliver {
+  outline: 2px solid var(--accent-on-dark);
+  outline-offset: 1px;
+}
+.sliver {
+  position: relative;
+  display: block;
+  width: 116px;
+  height: 4px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, var(--accent-on-dark), var(--accent2-on-dark));
+  opacity: 0.7;
+  overflow: hidden;
+  transition: opacity var(--duration-base) var(--ease);
+}
+/* Soft glow on its own composited layer: only its opacity ever changes. */
+.sliver::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 0 8px 1px var(--accent-on-dark);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+}
+.notch-idle:hover .sliver,
+.notch-idle[data-state="listening"] .sliver,
+.notch-idle[data-state="thinking"] .sliver {
+  opacity: 1;
+}
+.notch-idle:hover .sliver::after,
+.notch-idle[data-state="listening"] .sliver::after {
+  opacity: 0.6;
+}
+.sliver-progress {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgb(255 255 255 / 0.8);
+  mix-blend-mode: overlay;
+}
+.notch-idle[data-state="warning"] .sliver {
+  background: var(--palette-amber);
+}
+.notch-idle[data-state="error"] .sliver {
+  background: var(--palette-rose);
+}
+
+.peek {
+  --shoulder: 12px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--shoulder));
+  height: calc(100% - 14px);
+  padding: 0 16px 0 14px;
+  border-radius: 0 0 18px 18px;
+  background: var(--notch-bg);
+  font-size: var(--text-sm);
+  box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5);
+  animation: notch-in var(--duration-fast) var(--ease);
+}
+.peek .muted {
+  color: var(--notch-muted);
+}
+.peek-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.peek-main > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.peek-clock {
+  font-variant-numeric: tabular-nums;
+}
+.peek-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peek-listening {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-accent);
+}
+.peek-reminder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.peek-timer {
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+.peek-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent-2);
+}
+@keyframes notch-in {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+}
+
+/* ---------- Wisp mark ---------- */
+.mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.mark svg {
+  overflow: visible;
+}
+.mark-flame {
+  fill: var(--color-accent);
+}
+.mark-core {
+  fill: #ffffff;
+  opacity: 0.92;
+}
+.mark-arc {
+  stroke: var(--color-accent-2);
+  transform-origin: 128px 150px;
+}
+.mark-alert {
+  fill: var(--color-warning);
+}
+.mark-error .mark-alert {
+  fill: var(--color-error);
+}
+/* The mark only moves while something is happening. */
+html:not([data-motion="reduced"]) .mark-thinking .mark-arc {
+  animation: mark-spin 1.1s linear infinite;
+}
+html:not([data-motion="reduced"]) .mark-listening .mark-core {
+  animation: mark-breathe 0.9s var(--ease) infinite alternate;
+  transform-origin: 128px 160px;
+}
+@keyframes mark-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes mark-breathe {
+  to {
+    transform: scale(1.22);
+  }
+}
+

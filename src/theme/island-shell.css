@@ -1,0 +1,83 @@
+/* The notch: sliver → peek → command bar, plus the dashboard tabs.
+   Colours come only from tokens.css. The notch is always dark, like a
+   hardware notch, and sits flush with the top of the screen: no outlines,
+   concave "shoulders" where it meets the edge, and a soft shadow that fits
+   inside the window so it is never clipped. */
+
+html[data-window="island"],
+html[data-window="island"] body,
+html[data-window="highlight"],
+html[data-window="highlight"] body {
+  background: transparent;
+  overflow: hidden;
+}
+
+/* Inside the notch every surface uses the dark notch palette. */
+.peek,
+.bar-wrap {
+  color-scheme: dark;
+  --color-bg: rgb(255 255 255 / 0.04);
+  --color-surface: rgb(255 255 255 / 0.045);
+  --color-surface-elevated: rgb(255 255 255 / 0.08);
+  --color-surface-glass: var(--notch-bg);
+  --color-border: rgb(255 255 255 / 0.07);
+  --color-border-strong: rgb(255 255 255 / 0.14);
+  --color-text: var(--notch-text);
+  --color-text-secondary: #b7c1d3;
+  --color-text-muted: var(--notch-muted);
+  --color-accent: var(--accent-on-dark);
+  --color-accent-2: var(--accent2-on-dark);
+  --color-on-accent: #0a0d16;
+  --color-focus: var(--accent-on-dark);
+  --color-success: #75d6a5;
+  --color-warning: #f4c978;
+  --color-error: #ff8d9a;
+  --color-success-bg: rgb(117 214 165 / 0.12);
+  --color-warning-bg: rgb(244 201 120 / 0.1);
+  --color-error-bg: rgb(255 141 154 / 0.1);
+  --color-code-bg: rgb(0 0 0 / 0.35);
+  --color-user-bubble: rgb(255 255 255 / 0.08);
+  --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.4);
+  color: var(--color-text);
+}
+
+.notch {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+/* Concave corners where the notch meets the top edge of the screen. */
+.peek::before,
+.peek::after,
+.bar-wrap::before,
+.bar-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: var(--shoulder);
+  height: var(--shoulder);
+  pointer-events: none;
+}
+.peek::before,
+.bar-wrap::before {
+  left: calc(var(--shoulder) * -1);
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--shoulder) - 0.5px),
+    var(--notch-bg) var(--shoulder)
+  );
+}
+.peek::after,
+.bar-wrap::after {
+  right: calc(var(--shoulder) * -1);
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--shoulder) - 0.5px),
+    var(--notch-bg) var(--shoulder)
+  );
+}
+

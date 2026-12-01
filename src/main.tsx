@@ -4,8 +4,20 @@ import { App } from "./App";
 import { initHost } from "./services/host";
 import { PreviewFrame } from "./preview/PreviewFrame";
 import "./theme/tokens.css";
-import "./theme/app.css";
-import "./theme/notch.css";
+import "./theme/base.css";
+import "./theme/controls.css";
+import "./theme/components.css";
+import "./theme/settings-surface.css";
+import "./theme/capture.css";
+import "./theme/forms.css";
+import "./theme/island-shell.css";
+import "./theme/notch-surface.css";
+import "./theme/command-bar.css";
+import "./theme/dashboard.css";
+import "./theme/notch-actions.css";
+import "./theme/island-ball.css";
+import "./theme/island-meta.css";
+import "./theme/voice.css";
 
 async function main() {
   const h = await initHost();
