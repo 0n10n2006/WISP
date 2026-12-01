@@ -137,11 +137,139 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
-.cmd-result-hint kbd {
-  flex-shrink: 0;
+/* Rows are grouped under small kind headers, Win11-list style. */
+.cmd-section {
+  padding: 8px 10px 3px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  user-select: none;
 }
-.cmd-result-reveal {
-  flex-shrink: 0;
+.cmd-section:first-child {
+  padding-top: 2px;
+}
+/* The accent pill on the left of the highlighted row. */
+.cmd-result {
+  position: relative;
+}
+.cmd-result::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  transform: translateY(-50%);
+  transition: height var(--duration-fast) var(--ease);
+}
+.cmd-result.selected::before {
+  height: 16px;
+}
+
+/* Slim footer: what Enter (and friends) do to the selected row, then tools. */
+.cmd {
+  position: relative;
+}
+.cmd-footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.6875rem;
+  color: var(--color-text-muted);
+}
+.cmd-footer-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cmd-footer-action.primary {
+  color: var(--color-text);
+}
+.cmd-footer-action:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--color-text);
+}
+.cmd-footer-action kbd {
+  font-size: 0.625rem;
+}
+.cmd-footer-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* Actions menu on a result: kept inside the bar by ContextMenu. */
+.ctx-menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 200px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  font-size: var(--text-sm);
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ctx-item:hover,
+.ctx-item:focus {
+  outline: 0;
+  background: rgb(255 255 255 / 0.08);
+}
+.ctx-item:focus-visible {
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+.ctx-item kbd {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmd-result::before {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .cmd-result.selected::before {
+    background: Highlight;
+  }
+  .cmd-result.selected {
+    outline: 1px solid Highlight;
+  }
+  .ctx-menu {
+    border: 1px solid CanvasText;
+  }
+  .ctx-item:focus {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .bar-body {

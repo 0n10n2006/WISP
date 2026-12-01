@@ -56,9 +56,10 @@ describe("Insert into the app I came from", () => {
     const copy = vi.spyOn(h, "copyText");
     const user = await openBar();
     await user.type(await box(), "12*7");
-    const results = await screen.findByRole("listbox", { name: "Results" });
+    // Insert shows in the footer for the selected row.
+    const footer = screen.getByRole("toolbar", { name: "Result actions" });
     await waitFor(() =>
-      expect(within(results).getByRole("button", { name: /^insert/i })).toBeInTheDocument(),
+      expect(within(footer).getByRole("button", { name: /^insert/i })).toBeInTheDocument(),
     );
     await user.keyboard("{Alt>}{Enter}{/Alt}");
     await waitFor(() => expect(insert).toHaveBeenCalledWith("84"));

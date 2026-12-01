@@ -87,7 +87,7 @@ describe("command bar", () => {
     const user = await openBar();
     const box = screen.getByRole("combobox", { name: /ask wisp/i });
     await user.type(box, "latest news about wisps?");
-    await user.keyboard("{Tab}");
+    await user.keyboard("{Control>}w{/Control}");
     expect(screen.getByRole("button", { name: /web/i })).toHaveAttribute("aria-pressed", "true");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(ask).toHaveBeenCalledOnce());

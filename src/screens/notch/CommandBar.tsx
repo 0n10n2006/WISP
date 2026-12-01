@@ -1,4 +1,13 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  Fragment,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { ContextMenu, type MenuAction } from "../../components/ContextMenu";
 import { Icon, type IconName } from "../../components/Icon";
 import { WispMark } from "../../components/WispMark";
 import { useOrbState } from "../../hooks/useOrbState";
@@ -17,6 +26,7 @@ import {
   type SearchTag,
 } from "../../lib/commands";
 import { invalidateCatalogue, useCatalogue } from "../../lib/catalogue";
+import { toWispError } from "../../services/errors";
 import { host } from "../../services/host";
 import { DEFAULT_SCREEN_PROMPT, useCapture } from "../../state/capture";
 import { useConversation } from "../../state/conversation";
@@ -24,6 +34,7 @@ import { insertText, useInsertTarget } from "../../state/insert";
 import { useNotch } from "../../state/notch";
 import { ORB_LABELS } from "../../state/orb";
 import { useSettings } from "../../state/settings";
+import { toast } from "../../state/toast";
 import { spokenQuery, useVoice, voicePhase } from "../../state/voice";
 import { VoiceMeter } from "./Peek";
 import {
@@ -54,6 +65,90 @@ const NO_SHORTCUTS: never[] = [];
 const NO_RATES: CurrencyRates = { base: "EUR", date: "", rates: {} };
 /** Wait this long after a keystroke before searching files. */
 const FILE_SEARCH_DELAY = 60;
+/** Rows PageUp/PageDown move by. */
+const PAGE = 5;
+
+/** Section headers over the results. */
+const KIND_LABELS: Record<BarResult["kind"], string> = {
+  command: "Commands",
+  app: "Apps",
+  window: "Windows",
+  file: "Files",
+  calc: "Calculator",
+  web: "Web search",
+  tab: "Tabs",
+  history: "History",
+  process: "Programs",
+  ask: "Ask Wisp",
+};
+
+/** What Enter does to a result, in words. */
+function primaryLabel(r: BarResult): string {
+  switch (r.kind) {
+    case "ask":
+      return "Ask Wisp";
+    case "calc":
+      return "Copy";
+    case "window":
+    case "tab":
+    case "process":
+      return "Switch to";
+    case "command":
+      return "Run";
+    default:
+      return "Open";
+  }
+}
+
+/** What Ctrl+C copies and Insert pastes: a path, a link or an answer. */
+function copyTextFor(r: BarResult | undefined): string | null {
+  switch (r?.kind) {
+    case "file":
+      // ponytail: the index only gives a display folder ("Downloads/Invoices"),
+      // not the full path; add one to FileHit if a real path is needed.
+      return r.file.folder ? `${r.file.folder}/${r.file.name}` : r.file.name;
+    case "web":
+      return r.url;
+    case "history":
+      return r.item.url;
+    case "calc":
+      return r.calc.copy || null;
+    default:
+      return null;
+  }
+}
+
+/** Everything that can be done to a result, with its shortcut. */
+function actionsFor(r: BarResult, insertApp: string | null): MenuAction[] {
+  const list: MenuAction[] = [{ id: "open", label: primaryLabel(r), shortcut: "Enter" }];
+  if (r.kind === "ask")
+    list.push({ id: "think", label: "Ask, thinking harder", shortcut: "Shift+Enter" });
+  if (r.kind === "file" || r.kind === "process")
+    list.push({
+      id: "alt",
+      label: r.kind === "file" ? "Reveal in folder" : "End program",
+      shortcut: "Ctrl+Enter",
+    });
+  const text = copyTextFor(r);
+  if (text && r.kind !== "calc")
+    list.push({
+      id: "copy",
+      label: r.kind === "file" ? "Copy path" : "Copy link",
+      shortcut: "Ctrl+C",
+    });
+  if (text && insertApp)
+    list.push({ id: "insert", label: `Insert into ${insertApp}`, shortcut: "Alt+Enter" });
+  return list;
+}
+
+function copy(text: string) {
+  host()
+    .copyText(text)
+    .then(
+      () => toast(`Copied ${text}`, "success"),
+      (e) => toast(toWispError(e).message, "warning", 3500),
+    );
+}
 
 function fileIcon(kind: FileHit["kind"]): IconName {
   switch (kind) {
@@ -471,6 +566,37 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     submitRef.current = () => submit(results[selected]);
   });
 
+  /** Run one of `actionsFor(r)` (from the footer or the menu). */
+  const runAction = (id: string, r: BarResult) => {
+    const text = copyTextFor(r);
+    if (id === "open") submit(r);
+    else if (id === "think") void runResult(r, { web, think: true });
+    else if (id === "alt") void runResult(r, { web, think, alt: true });
+    else if (id === "copy" && text) copy(text);
+    else if (id === "insert" && text) void insertText(text);
+  };
+
+  // The actions menu (right-click, Shift+F10, the Menu key). It keeps the
+  // result itself: rows can move under it while it's open.
+  const [menu, setMenu] = useState<{ r: BarResult; x: number; y: number } | null>(null);
+  const openMenuAtRow = () => {
+    if (!current) return;
+    const row = document.getElementById(`bar-r-${selected}`)?.getBoundingClientRect();
+    setMenu({ r: current, x: (row?.left ?? 0) + 40, y: row?.bottom ?? 0 });
+  };
+  const closeMenu = () => {
+    setMenu(null);
+    input.current?.focus();
+  };
+
+  // Keep the highlighted row in view (keys can jump past the visible ones).
+  useEffect(() => {
+    document.getElementById(`bar-r-${selected}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [selected, full]);
+
+  const moveTo = (i: number) =>
+    setSel({ query: full, index: Math.max(0, Math.min(results.length - 1, i)) });
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (listening) {
       // Holding the voice keys (Win+Alt) repeats them here: that's not typing.
@@ -496,7 +622,41 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
       // Typing while Wisp listens means editing: stop listening, keep the words.
       useVoice.getState().cancel();
     }
-    if (e.key === "Backspace" && tag && !query) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const plain = !ctrl && !e.altKey && !e.shiftKey;
+    const box = e.currentTarget;
+    const pick = e.altKey && !ctrl ? /^Digit([1-9])$/.exec(e.code) : null;
+    if (ctrl && !e.altKey && e.key.toLowerCase() === "w") {
+      // Ctrl+W adds (or removes) the web for this question.
+      e.preventDefault();
+      setWeb(!web);
+    } else if (
+      ctrl &&
+      e.key.toLowerCase() === "c" &&
+      box.selectionStart === box.selectionEnd &&
+      copyTextFor(current)
+    ) {
+      // Ctrl+C with no text selected copies the result's path, link or answer.
+      e.preventDefault();
+      copy(copyTextFor(current)!);
+    } else if (pick && results[Number(pick[1]) - 1]) {
+      // Alt+1…9 runs that row.
+      e.preventDefault();
+      submit(results[Number(pick[1]) - 1]);
+    } else if (
+      current &&
+      !pending &&
+      ((e.key === "F10" && e.shiftKey && !ctrl && !e.altKey) || e.key === "ContextMenu")
+    ) {
+      e.preventDefault();
+      openMenuAtRow();
+    } else if (plain && results.length && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      moveTo(e.key === "Home" ? 0 : results.length - 1);
+    } else if (plain && results.length && (e.key === "PageUp" || e.key === "PageDown")) {
+      e.preventDefault();
+      moveTo(selected + (e.key === "PageUp" ? -PAGE : PAGE));
+    } else if (e.key === "Backspace" && tag && !query) {
       // Backspace on an empty search removes the tag.
       e.preventDefault();
       bareTag.current = null;
@@ -523,10 +683,6 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
       // "tabs" + Tab searches tabs only.
       e.preventDefault();
       chooseTag(tagForWord(query)!, "");
-    } else if (e.key === "Tab" && query.trim() && !e.shiftKey) {
-      // Tab adds (or removes) the web for this question.
-      e.preventDefault();
-      setWeb(!web);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -536,6 +692,9 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     }
   };
 
+  const actions = current ? actionsFor(current, insertApp) : [];
+  // Headers only help when there's more than one kind of row.
+  const grouped = results.some((r) => r.kind !== results[0]!.kind);
   const listId = "bar-results";
   const activeId = results[selected] ? `bar-r-${selected}` : undefined;
   const placeholder = pending
@@ -599,7 +758,7 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
               className={`chip-toggle ${web ? "on" : ""}`}
               aria-pressed={web}
               onClick={() => setWeb(!web)}
-              title="Search the web for this answer (Tab)"
+              title="Search the web for this answer (Ctrl+W)"
             >
               <Icon name="globe" size={15} />
               <span>Web</span>
@@ -613,21 +772,6 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
               <Icon name="spark" size={15} />
               <span>Think</span>
             </button>
-            {memoryOn && (
-              <button
-                className={`icon-btn icon-btn-small ${memoryForChat ? "icon-btn-on" : ""}`}
-                onClick={() => setMemoryForChat(!memoryForChat)}
-                aria-label="Use memory in this conversation"
-                aria-pressed={memoryForChat}
-                title={
-                  memoryForChat
-                    ? "Memory is used in this conversation. Click to turn off."
-                    : "Memory is off for this conversation."
-                }
-              >
-                <Icon name="memory" size={16} />
-              </button>
-            )}
             <span className="cmd-sep" aria-hidden />
             <button
               className="icon-btn icon-btn-small"
@@ -653,22 +797,6 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
             >
               <Icon name="talk" size={17} />
             </button>
-            <button
-              className="icon-btn icon-btn-small"
-              onClick={() => void host().openSettings()}
-              aria-label="Settings"
-              title="Settings"
-            >
-              <Icon name="settings" size={17} />
-            </button>
-            <button
-              className="icon-btn icon-btn-small"
-              onClick={onClose}
-              aria-label="Close"
-              title="Close (Esc)"
-            >
-              <Icon name="chevron-up" size={17} />
-            </button>
           </div>
         )}
       </div>
@@ -677,59 +805,41 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
         <div className="cmd-body">
           <ul className="cmd-results" id={listId} role="listbox" aria-label="Results">
             {results.map((r, i) => (
-              <li
-                key={`${r.kind}-${r.id}`}
-                id={`bar-r-${i}`}
-                role="option"
-                aria-selected={i === selected}
-                className={`cmd-result ${i === selected ? "selected" : ""}`}
-                onMouseMove={() => i !== selected && setSel({ query: full, index: i })}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => submit(r)}
-              >
-                <span className={`cmd-result-icon kind-${r.kind}`}>
-                  <Icon name={resultIcon(r)} size={16} />
-                </span>
-                <span className="cmd-result-title">{r.title}</span>
-                {r.kind === "file" && i === selected && (
-                  <button
-                    className="icon-btn icon-btn-small cmd-result-reveal"
-                    aria-label={`Show ${r.title} in its folder`}
-                    title="Show in folder (Ctrl+Enter)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void runResult(r, { web, think, alt: true });
-                    }}
-                  >
-                    <Icon name="folder" size={14} />
-                  </button>
+              <Fragment key={`${r.kind}-${r.id}`}>
+                {grouped && r.kind !== results[i - 1]?.kind && (
+                  <li className="cmd-section" role="presentation" aria-hidden>
+                    {KIND_LABELS[r.kind]}
+                  </li>
                 )}
-                {r.kind === "calc" && r.calc.copy && insertApp && i === selected && (
-                  <button
-                    className="btn btn-small btn-primary"
-                    title={`Paste into ${insertApp}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void insertText(r.calc.copy);
-                    }}
-                  >
-                    Insert <kbd>Alt+Enter</kbd>
-                  </button>
-                )}
-                <span className="cmd-result-hint">
-                  {r.kind === "ask" ? (
-                    <>
-                      {web ? "Ask with web" : think ? "Ask, thinking harder" : "Ask Wisp"}
-                      {i === selected && <kbd>Enter</kbd>}
-                    </>
-                  ) : (
-                    <>
-                      {r.hint}
-                      {i === selected && <kbd>Enter</kbd>}
-                    </>
-                  )}
-                </span>
-              </li>
+                <li
+                  id={`bar-r-${i}`}
+                  role="option"
+                  aria-selected={i === selected}
+                  className={`cmd-result ${i === selected ? "selected" : ""}`}
+                  onMouseMove={() => i !== selected && setSel({ query: full, index: i })}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => submit(r)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSel({ query: full, index: i });
+                    setMenu({ r, x: e.clientX, y: e.clientY });
+                  }}
+                >
+                  <span className={`cmd-result-icon kind-${r.kind}`}>
+                    <Icon name={resultIcon(r)} size={16} />
+                  </span>
+                  <span className="cmd-result-title">{r.title}</span>
+                  <span className="cmd-result-hint">
+                    {r.kind !== "ask"
+                      ? r.hint
+                      : web
+                        ? "Ask with web"
+                        : think
+                          ? "Ask, thinking harder"
+                          : "Ask Wisp"}
+                  </span>
+                </li>
+              </Fragment>
             ))}
           </ul>
           {current?.kind === "file" && (
@@ -737,14 +847,85 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
           )}
         </div>
       )}
+      {/* The selected result's actions, then the bar's own tools. While an
+          answer streams, Stop (Esc) stands in for them, as before. */}
+      {!requestActive && (
+        <div className="cmd-footer" role="toolbar" aria-label="Result actions">
+          {current &&
+            !pending &&
+            actions.slice(0, 3).map((a, n) => (
+              <button
+                key={a.id}
+                className={`cmd-footer-action ${n === 0 ? "primary" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => runAction(a.id, current)}
+              >
+                {a.label} <kbd>{a.shortcut}</kbd>
+              </button>
+            ))}
+          {current && !pending && (
+            <button
+              className="cmd-footer-action"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={openMenuAtRow}
+            >
+              Actions <kbd>Shift+F10</kbd>
+            </button>
+          )}
+          <span className="cmd-footer-end">
+            {memoryOn && (
+              <button
+                className={`icon-btn icon-btn-tiny ${memoryForChat ? "icon-btn-on" : ""}`}
+                onClick={() => setMemoryForChat(!memoryForChat)}
+                aria-label="Use memory in this conversation"
+                aria-pressed={memoryForChat}
+                title={
+                  memoryForChat
+                    ? "Memory is used in this conversation. Click to turn off."
+                    : "Memory is off for this conversation."
+                }
+              >
+                <Icon name="memory" size={14} />
+              </button>
+            )}
+            <button
+              className="icon-btn icon-btn-tiny"
+              onClick={() => void host().openSettings()}
+              aria-label="Settings"
+              title="Settings"
+            >
+              <Icon name="settings" size={14} />
+            </button>
+            <button
+              className="icon-btn icon-btn-tiny"
+              onClick={onClose}
+              aria-label="Close"
+              title="Close (Esc)"
+            >
+              <Icon name="chevron-up" size={14} />
+            </button>
+          </span>
+        </div>
+      )}
+      {menu && (
+        <ContextMenu
+          label={`Actions for ${menu.r.title}`}
+          actions={actionsFor(menu.r, insertApp)}
+          onPick={(id) => runAction(id, menu.r)}
+          x={menu.x}
+          y={menu.y}
+          within=".bar"
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 });
 
-/** What Alt+Enter inserts: a calculator result, or (nothing typed) the last answer. */
+/** What Alt+Enter inserts: the result's path, link or answer, or (nothing typed) the last answer. */
 function insertable(r: BarResult | undefined, query: string): string {
-  if (r?.kind === "calc") return r.calc.copy;
-  if (r || query.trim()) return "";
+  if (r) return copyTextFor(r) ?? "";
+  if (query.trim()) return "";
   const last = useConversation.getState().messages.at(-1);
   return last?.role === "model" && last.status !== "streaming" ? last.text : "";
 }
