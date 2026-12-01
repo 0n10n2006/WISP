@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from "react";
 import { host } from "../services/host";
 import type { Message } from "../state/conversation";
+import { insertText, useInsertTarget } from "../state/insert";
 import { toast } from "../state/toast";
 import { ActionNotes } from "./ActionNotes";
 import { Icon } from "./Icon";
@@ -22,7 +23,8 @@ async function copy(text: string) {
 }
 
 /** One message. Memoised: while an answer streams, earlier messages don't re-render. */
-const MessageItem = memo(function MessageItem({ m }: { m: Message }) {
+const MessageItem = memo(function MessageItem({ m, last }: { m: Message; last: boolean }) {
+  const app = useInsertTarget((s) => s.app);
   return m.role === "user" ? (
     <div key={m.id} className="msg msg-user">
       {m.imagePreview && (
@@ -41,6 +43,15 @@ const MessageItem = memo(function MessageItem({ m }: { m: Message }) {
       {m.status === "streaming" && m.text && <span className="cursor" aria-hidden />}
       {m.status !== "streaming" && m.text && (
         <div className="msg-actions">
+          {app && (
+            <button
+              className="btn btn-small btn-primary"
+              onClick={() => void insertText(m.text)}
+              title={`Paste into ${app}`}
+            >
+              Insert {last && <kbd>Alt+Enter</kbd>}
+            </button>
+          )}
           <button className="btn btn-small btn-ghost" onClick={() => void copy(m.text)}>
             <Icon name="copy" size={14} /> Copy
           </button>
@@ -68,7 +79,7 @@ export function MessageList({ messages }: { messages: Message[] }) {
       aria-relevant="additions"
     >
       {messages.map((m) => (
-        <MessageItem key={m.id} m={m} />
+        <MessageItem key={m.id} m={m} last={m === last} />
       ))}
       <div ref={end} />
     </div>

@@ -1256,6 +1256,8 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text);
     },
+    // The browser can't paste into another app; pretend it worked.
+    insertText: async () => {},
 
     controlsState: async () => controls,
     nowPlaying: async () => controls.nowPlaying,

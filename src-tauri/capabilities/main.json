@@ -88,6 +88,7 @@
     "allow-quit-app",
     "allow-open-external",
     "allow-copy-text",
+    "allow-insert-text",
     "allow-controls-state",
     "allow-now-playing",
     "allow-set-volume",

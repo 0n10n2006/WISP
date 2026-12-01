@@ -332,6 +332,7 @@ pub fn run() {
             commands::system::quit_app,
             commands::system::open_external,
             commands::system::copy_text,
+            commands::insert::insert_text,
             commands::dashboard::controls_state,
             commands::dashboard::now_playing,
             commands::dashboard::set_volume,

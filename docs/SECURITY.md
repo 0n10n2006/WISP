@@ -140,6 +140,12 @@ code; if you change one of the boundaries below, update this file in the same ch
   (http/https, no local-network hosts).
 - Dictation inserts strip control and bidi-override characters; into a terminal (cmd, PowerShell, Windows
   Terminal, …) line breaks are removed so a paste can never run a command by itself.
+- **Insert** (Alt+Enter on an answer, calculator result or clipboard item) is the user's own click. It pastes
+  only into the window saved when the bar opened, only if that window still exists, isn't Wisp, and is in
+  front at the moment of pasting (`insert_text`, `commands/insert.rs`). The text is cleaned like dictation
+  (≤ 100 000 chars), put on the clipboard, and pasted with one `SendInput` Ctrl+V after held keys are released.
+  About 500 ms later the user's previous clipboard text is put back, but only if the clipboard still holds
+  Wisp's text. The action log records the length and the app's name, never the text.
 
 ## Dashboard and system controls
 

@@ -20,6 +20,7 @@ import { invalidateCatalogue, useCatalogue } from "../../lib/catalogue";
 import { host } from "../../services/host";
 import { DEFAULT_SCREEN_PROMPT, useCapture } from "../../state/capture";
 import { useConversation } from "../../state/conversation";
+import { insertText, useInsertTarget } from "../../state/insert";
 import { useNotch } from "../../state/notch";
 import { ORB_LABELS } from "../../state/orb";
 import { useSettings } from "../../state/settings";
@@ -208,6 +209,7 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
   const memoryOn = useSettings((s) => s.snapshot?.settings.useMemory ?? false);
   const memoryForChat = useConversation((c) => c.memoryForChat);
   const setMemoryForChat = useConversation((c) => c.setMemoryForChat);
+  const insertApp = useInsertTarget((s) => s.app);
   const state = useOrbState();
   const catalogue = useCatalogue();
   // The highlighted row resets whenever the query changes.
@@ -508,8 +510,11 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     } else if (e.key === "Enter") {
       e.preventDefault();
       const r = results[selected];
+      // Alt+Enter puts a result (or the last answer) into the app the user came from.
+      const toInsert = e.altKey && insertApp && !pending ? insertable(r, query) : "";
+      if (toInsert) void insertText(toInsert);
       // Shift+Enter asks with "think harder" for this one question.
-      if (e.shiftKey && r?.kind === "ask") void runResult(r, { web, think: true });
+      else if (e.shiftKey && r?.kind === "ask") void runResult(r, { web, think: true });
       // Ctrl+Enter: show a file in its folder, or end a program.
       else if ((e.ctrlKey || e.metaKey) && (r?.kind === "file" || r?.kind === "process"))
         void runResult(r, { web, think, alt: true });
@@ -699,6 +704,18 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
                     <Icon name="folder" size={14} />
                   </button>
                 )}
+                {r.kind === "calc" && r.calc.copy && insertApp && i === selected && (
+                  <button
+                    className="btn btn-small btn-primary"
+                    title={`Paste into ${insertApp}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void insertText(r.calc.copy);
+                    }}
+                  >
+                    Insert <kbd>Alt+Enter</kbd>
+                  </button>
+                )}
                 <span className="cmd-result-hint">
                   {r.kind === "ask" ? (
                     <>
@@ -723,6 +740,14 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     </div>
   );
 });
+
+/** What Alt+Enter inserts: a calculator result, or (nothing typed) the last answer. */
+function insertable(r: BarResult | undefined, query: string): string {
+  if (r?.kind === "calc") return r.calc.copy;
+  if (r || query.trim()) return "";
+  const last = useConversation.getState().messages.at(-1);
+  return last?.role === "model" && last.status !== "streaming" ? last.text : "";
+}
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
