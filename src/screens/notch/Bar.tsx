@@ -18,13 +18,7 @@ import { Dashboard } from "../dashboard/load";
 import { useConfirm } from "./actions";
 import { busy } from "./busy";
 import { CommandBar, type CommandBarHandle } from "./CommandBar";
-import {
-  blurCloseAllowed,
-  closeBar,
-  idleForLeave,
-  lastHeight,
-  rememberBarHeight,
-} from "./control";
+import { blurCloseAllowed, closeBar, idleForLeave, lastHeight, rememberBarHeight } from "./control";
 import { Sources } from "./Sources";
 
 /** How long the bar waits after the mouse leaves before folding away. */
@@ -278,15 +272,26 @@ export default function Bar() {
   // Fold away once the mouse has left, but only while the bar is idle: with
   // something typed or an answer on screen, only losing focus folds it.
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only a pointer that came into the bar can leave it: the notch under a
+  // click is replaced by the bar, which reports a "leave" nobody made.
+  const entered = useRef(false);
   const cancelLeave = () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
     leaveTimer.current = null;
   };
+  const onEnter = () => {
+    entered.current = true;
+    cancelLeave();
+  };
   const onLeave = () => {
     cancelLeave();
+    // A leave reported while this bar is being taken down must not arm a
+    // fold that would later close the next bar.
+    if (!entered.current || !alive.current) return;
     if (!(useSettings.getState().snapshot?.settings.foldOnLeave ?? true)) return;
     leaveTimer.current = setTimeout(() => {
       leaveTimer.current = null;
+      if (!alive.current) return;
       // A clipboard card on screen counts as an answer shown.
       const idle =
         idleForLeave(useNotch.getState().query, useConversation.getState().messages.length) &&
@@ -295,7 +300,14 @@ export default function Bar() {
       if (blurCloseAllowed() && !busy() && idle && !picking) closeBar();
     }, LEAVE_FOLD_MS);
   };
-  useEffect(() => cancelLeave, []);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      cancelLeave();
+    },
+    [],
+  );
 
   // Esc folds the bar wherever focus is (after clicking a dashboard tab, or
   // with nothing focused at all); a running answer is stopped first.
@@ -381,7 +393,7 @@ export default function Bar() {
     );
 
   return (
-    <div className="bar-wrap" onPointerLeave={onLeave} onPointerEnter={cancelLeave}>
+    <div className="bar-wrap" onPointerLeave={onLeave} onPointerEnter={onEnter}>
       <section
         ref={root}
         className="bar"

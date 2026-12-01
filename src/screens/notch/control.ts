@@ -37,11 +37,23 @@ export function rememberBarHeight(h: number): void {
  */
 const SIZE_RANK: Record<NotchMode, number> = { sliver: 0, peek: 1, open: 2 };
 let modeRequest = 0;
+/** The mode the newest request is still waiting on, if any. */
+let waitingFor: NotchMode | null = null;
+
+/**
+ * Whether the bar is on its way open: a growing change waits for the host
+ * before the UI switches, so until then the UI still reads "peek" or
+ * "sliver", and a hover fold must not take that as the real state.
+ */
+export function openPending(): boolean {
+  return waitingFor === "open";
+}
 
 export async function changeMode(mode: NotchMode, height?: number): Promise<boolean> {
   const notch = useNotch.getState();
   const before = notch.mode;
   const request = ++modeRequest;
+  waitingFor = mode;
   // Growing: the window resizes first and the surface animates in once it
   // has room. Shrinking: the surface switches now (it already played its
   // fold motion, see `foldThen`) and the window follows.
@@ -73,6 +85,7 @@ export async function changeMode(mode: NotchMode, height?: number): Promise<bool
     return false;
   } finally {
     clearTimeout(timer);
+    if (request === modeRequest) waitingFor = null;
   }
 }
 

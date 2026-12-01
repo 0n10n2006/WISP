@@ -23,6 +23,7 @@ import {
   closeBar as close,
   foldThen,
   openBar as open,
+  openPending,
 } from "./control";
 import { Peek } from "./Peek";
 
@@ -68,9 +69,11 @@ function Idle() {
   const unpeek = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
     leaveTimer.current = setTimeout(() => {
-      if (useNotch.getState().mode === "peek" && !sticky)
+      // Not while a click is opening the bar: the UI reads "peek" until the
+      // window has grown.
+      if (useNotch.getState().mode === "peek" && !sticky && !openPending())
         foldThen(() => {
-          if (useNotch.getState().mode === "peek") void changeMode("sliver");
+          if (useNotch.getState().mode === "peek" && !openPending()) void changeMode("sliver");
         });
     }, FOLD_DELAY_MS);
   }, [sticky]);
@@ -117,9 +120,9 @@ function showReminder() {
   if (reminderTimer) clearTimeout(reminderTimer);
   reminderTimer = setTimeout(() => {
     const hovered = document.querySelector(".notch-idle:hover") !== null;
-    if (useNotch.getState().mode === "peek" && !hovered)
+    if (useNotch.getState().mode === "peek" && !hovered && !openPending())
       foldThen(() => {
-        if (useNotch.getState().mode === "peek") void changeMode("sliver");
+        if (useNotch.getState().mode === "peek" && !openPending()) void changeMode("sliver");
       });
   }, REMINDER_PEEK_MS);
 }
@@ -138,7 +141,10 @@ function SliverGlow() {
   return (
     <span className="sliver" aria-hidden>
       {progress !== null && (
-        <span className="sliver-progress" style={{ "--sliver-progress": progress } as React.CSSProperties} />
+        <span
+          className="sliver-progress"
+          style={{ "--sliver-progress": progress } as React.CSSProperties}
+        />
       )}
     </span>
   );
