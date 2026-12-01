@@ -66,7 +66,7 @@ describe("notch", () => {
       await screen.findByRole("combobox", { name: /ask wisp/i }),
       "wait /slow{Enter}",
     );
-    expect(screen.getAllByText("Thinking…").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Thinking…")).length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: /stop answer/i }));
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: /ask wisp/i })).toHaveValue("wait /slow"),
