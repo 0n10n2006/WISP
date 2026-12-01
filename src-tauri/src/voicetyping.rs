@@ -99,6 +99,20 @@ mod imp {
         let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
         sent as usize == inputs.len()
     }
+
+    /// Press Ctrl+V in the focused window.
+    pub fn paste() -> bool {
+        let v = VIRTUAL_KEY(0x56);
+        let none = KEYBD_EVENT_FLAGS(0);
+        let inputs = [
+            input(VK_CONTROL, 0, none),
+            input(v, 0, none),
+            input(v, 0, KEYEVENTF_KEYUP),
+            input(VK_CONTROL, 0, KEYEVENTF_KEYUP),
+        ];
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        sent as usize == inputs.len()
+    }
 }
 
 #[cfg(not(windows))]
@@ -109,9 +123,12 @@ mod imp {
     pub fn type_text(_text: &str) -> bool {
         false
     }
+    pub fn paste() -> bool {
+        false
+    }
 }
 
-pub use imp::{modifiers_down, type_text};
+pub use imp::{modifiers_down, paste, type_text};
 
 #[cfg(test)]
 mod tests {

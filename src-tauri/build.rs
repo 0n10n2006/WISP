@@ -91,6 +91,7 @@ const COMMANDS: &[&str] = &[
     "quit_app",
     "open_external",
     "copy_text",
+    "insert_text",
     "controls_state",
     "now_playing",
     "set_volume",

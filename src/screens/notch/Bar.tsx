@@ -10,6 +10,7 @@ import { host } from "../../services/host";
 import { askAboutClipboard, useClipboardAssist } from "../../state/assist";
 import { runCaptureAction, useCapture, type CaptureAction } from "../../state/capture";
 import { useConversation } from "../../state/conversation";
+import { useInsertTarget } from "../../state/insert";
 import { useNotch } from "../../state/notch";
 import { useSettings } from "../../state/settings";
 import { toast } from "../../state/toast";
@@ -260,7 +261,12 @@ export default function Bar() {
 
   useEffect(() => {
     input.current?.focus();
-    return host().onFocusPrompt(() => input.current?.focus());
+    void useInsertTarget.getState().refresh();
+    return host().onFocusPrompt(() => {
+      input.current?.focus();
+      // Opened again, maybe from another app.
+      void useInsertTarget.getState().refresh();
+    });
   }, []);
 
   // Fold away once the mouse has left, unless the user is still mid-task.

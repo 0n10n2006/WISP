@@ -6,6 +6,7 @@ pub mod capture;
 pub mod dashboard;
 pub mod data;
 pub mod files;
+pub mod insert;
 pub mod local;
 pub mod personalize;
 pub mod search;

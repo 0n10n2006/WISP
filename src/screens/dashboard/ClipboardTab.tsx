@@ -4,6 +4,7 @@ import { toWispError } from "../../services/errors";
 import { host } from "../../services/host";
 import type { ClipEntry } from "../../services/types";
 import { useConversation } from "../../state/conversation";
+import { insertText, useInsertTarget } from "../../state/insert";
 import { useSettings } from "../../state/settings";
 import { toast } from "../../state/toast";
 import { timeAgo } from "./util";
@@ -39,6 +40,7 @@ export default function ClipboardTab() {
   const [clips, setClips] = useState<ClipEntry[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
+  const app = useInsertTarget((s) => s.app);
   useEffect(() => {
     if (!enabled) return;
     // An answer for a filter no longer chosen isn't shown.
@@ -108,13 +110,28 @@ export default function ClipboardTab() {
               <button
                 className="clip-main"
                 onClick={() => run(() => host().clipCopy(c.id), "Copied")}
-                title="Copy again"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.altKey && app) {
+                    e.preventDefault();
+                    void insertText(c.text);
+                  }
+                }}
+                title={app ? "Copy again (Alt+Enter inserts)" : "Copy again"}
               >
                 <Icon name={c.kind === "link" ? "link" : "copy"} size={14} />
                 <span className="clip-text">{c.text}</span>
                 <span className="clip-time muted">{timeAgo(c.createdAt)}</span>
               </button>
               <div className="clip-actions">
+                {app && (
+                  <button
+                    className="btn btn-small btn-primary"
+                    title={`Paste into ${app} (Alt+Enter)`}
+                    onClick={() => void insertText(c.text)}
+                  >
+                    Insert
+                  </button>
+                )}
                 <button
                   className="icon-btn icon-btn-tiny"
                   aria-label="Ask Wisp about this"

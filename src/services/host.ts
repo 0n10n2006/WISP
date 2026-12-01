@@ -198,6 +198,8 @@ export interface Host {
 
   openExternal(url: string): Promise<void>;
   copyText(text: string): Promise<void>;
+  /** Paste into the app the bar was opened from, then restore the clipboard. */
+  insertText(text: string): Promise<void>;
 
   /** Dashboard: controls. */
   controlsState(): Promise<ControlsState>;
