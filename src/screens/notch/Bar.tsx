@@ -17,13 +17,17 @@ import { Dashboard } from "../dashboard/load";
 import { useConfirm } from "./actions";
 import { busy } from "./busy";
 import { CommandBar, type CommandBarHandle } from "./CommandBar";
-import { blurCloseAllowed, closeBar, lastHeight, rememberBarHeight } from "./control";
+import {
+  blurCloseAllowed,
+  closeBar,
+  idleForLeave,
+  lastHeight,
+  rememberBarHeight,
+} from "./control";
 import { Sources } from "./Sources";
 
 /** How long the bar waits after the mouse leaves before folding away. */
 export const LEAVE_FOLD_MS = 900;
-/** Text typed this recently counts as "still working on it". */
-const TYPING_GRACE_MS = 3000;
 
 /** "Ctrl+Alt+Space" as people read it on Windows. */
 export function shortcutLabel(accel: string): string {
@@ -263,11 +267,8 @@ export default function Bar() {
     return host().onFocusPrompt(() => input.current?.focus());
   }, []);
 
-  // Fold away once the mouse has left, unless the user is still mid-task.
-  const typedAt = useRef(0);
-  useEffect(() => {
-    typedAt.current = Date.now();
-  }, [query]);
+  // Fold away once the mouse has left, but only while the bar is idle: with
+  // something typed or an answer on screen, only losing focus folds it.
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelLeave = () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -278,10 +279,12 @@ export default function Bar() {
     if (!(useSettings.getState().snapshot?.settings.foldOnLeave ?? true)) return;
     leaveTimer.current = setTimeout(() => {
       leaveTimer.current = null;
-      const typing =
-        !!useNotch.getState().query.trim() && Date.now() - typedAt.current < TYPING_GRACE_MS;
+      // A clipboard card on screen counts as an answer shown.
+      const idle =
+        idleForLeave(useNotch.getState().query, useConversation.getState().messages.length) &&
+        !useClipboardAssist.getState().open;
       const picking = document.activeElement?.tagName === "SELECT";
-      if (blurCloseAllowed() && !busy() && !typing && !picking) closeBar();
+      if (blurCloseAllowed() && !busy() && idle && !picking) closeBar();
     }, LEAVE_FOLD_MS);
   };
   useEffect(() => cancelLeave, []);

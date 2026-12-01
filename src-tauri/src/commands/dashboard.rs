@@ -497,7 +497,8 @@ pub async fn switch_window(app: AppHandle, id: i64) -> CmdResult<()> {
     if !ok {
         return Err(WispError::invalid("That window isn't open any more"));
     }
-    crate::windows::close_bar(&app);
+    // Focus already moved to that window: don't hand it back.
+    crate::windows::fold_bar(&app, false);
     Ok(())
 }
 

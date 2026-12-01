@@ -105,8 +105,10 @@ export interface Host {
   /** Notch mode; `height` sizes the open bar to its content. */
   setIslandMode(mode: NotchMode, height?: number): Promise<IslandLayout>;
   onIslandLayout(cb: (l: IslandLayout) => void): Unsubscribe;
-  /** Close the bar back to the sliver (or hide it when tucked). */
-  hideIsland(): Promise<void>;
+  /** Close the bar back to the sliver (or hide it when tucked). With
+   * `restoreFocus` (dismissing it), focus goes back to the app the user came
+   * from; leave it off after a result opened something that takes focus. */
+  hideIsland(restoreFocus?: boolean): Promise<void>;
   setTucked(tucked: boolean): Promise<void>;
   onTucked(cb: (tucked: boolean) => void): Unsubscribe;
   /** The island lost focus (clicked elsewhere). */
