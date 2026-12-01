@@ -1030,6 +1030,7 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
     },
     onSettingsTab: (cb) => on(listeners.tab, cb),
     onFocusPrompt: (cb) => on(listeners.focus, cb),
+    onFoldRequest: () => () => {},
     onShortcut: (cb) => on(listeners.shortcut, cb),
     quit: async () => {},
 

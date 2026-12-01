@@ -124,6 +124,8 @@ export interface Host {
   openSettings(tab?: string): Promise<void>;
   onSettingsTab(cb: (tab: string) => void): Unsubscribe;
   onFocusPrompt(cb: () => void): Unsubscribe;
+  /** The shortcut asked the open bar to fold away (with its motion). */
+  onFoldRequest(cb: () => void): Unsubscribe;
   onShortcut(cb: (action: ShortcutAction) => void): Unsubscribe;
   quit(): Promise<void>;
 

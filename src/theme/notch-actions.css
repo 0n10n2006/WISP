@@ -227,20 +227,32 @@
 }
 
 /* ---------- Idle styles (Settings → Notch) ---------- */
+/* Subtle: a neutral line, fainter than the default, that still lights up
+   on hover or when Wisp needs attention. */
 .notch-idle[data-style="subtle"] .sliver {
   background: rgb(160 170 190 / 0.55);
-  opacity: 0.6;
+  opacity: 0.1;
 }
 .notch-idle[data-style="subtle"] .sliver::after {
   display: none;
 }
-/* Invisible until the pointer reaches the top edge (or something is live). */
+.notch-idle[data-style="subtle"]:hover .sliver,
+.notch-idle[data-style="subtle"][data-state="listening"] .sliver,
+.notch-idle[data-style="subtle"][data-state="thinking"] .sliver,
+.notch-idle[data-style="subtle"][data-state="warning"] .sliver,
+.notch-idle[data-style="subtle"][data-attention] .sliver {
+  opacity: 0.8;
+}
+/* Invisible until the pointer reaches the top edge (or something is live,
+   or a reminder came due). */
 .notch-idle[data-style="hidden"] .sliver {
   opacity: 0;
 }
 .notch-idle[data-style="hidden"]:hover .sliver,
 .notch-idle[data-style="hidden"][data-state="listening"] .sliver,
-.notch-idle[data-style="hidden"][data-state="thinking"] .sliver {
+.notch-idle[data-style="hidden"][data-state="thinking"] .sliver,
+.notch-idle[data-style="hidden"][data-state="warning"] .sliver,
+.notch-idle[data-style="hidden"][data-attention] .sliver {
   opacity: 1;
 }
 .tab-order input[type="checkbox"] {
@@ -268,4 +280,3 @@
   text-align: right;
   user-select: none;
 }
-

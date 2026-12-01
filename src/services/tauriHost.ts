@@ -122,6 +122,7 @@ export function createTauriHost(): Host {
     openSettings: (tab) => call("open_settings", { tab: tab ?? null }),
     onSettingsTab: (cb) => subscribe<string>("wisp://settings-tab", cb),
     onFocusPrompt: (cb) => subscribe<null>("wisp://focus-prompt", () => cb()),
+    onFoldRequest: (cb) => subscribe<null>("wisp://fold-request", () => cb()),
     onShortcut: (cb) => subscribe<ShortcutAction>("wisp://shortcut", cb),
     quit: () => call("quit_app"),
 

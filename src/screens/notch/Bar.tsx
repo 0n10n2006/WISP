@@ -262,11 +262,16 @@ export default function Bar() {
   useEffect(() => {
     input.current?.focus();
     void useInsertTarget.getState().refresh();
-    return host().onFocusPrompt(() => {
+    const offFold = host().onFoldRequest(() => closeBar());
+    const offFocus = host().onFocusPrompt(() => {
       input.current?.focus();
       // Opened again, maybe from another app.
       void useInsertTarget.getState().refresh();
     });
+    return () => {
+      offFold();
+      offFocus();
+    };
   }, []);
 
   // Fold away once the mouse has left, but only while the bar is idle: with

@@ -73,7 +73,14 @@ fn target_monitor(win: &WebviewWindow, at: Option<(f64, f64)>) -> Option<Monitor
     let monitors = win.available_monitors().unwrap_or_default();
     let rects: Vec<_> = monitors
         .iter()
-        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+        .map(|m| {
+            (
+                m.position().x,
+                m.position().y,
+                m.size().width,
+                m.size().height,
+            )
+        })
         .collect();
     let pick = point
         .and_then(|p| monitor_index(p, &rects))
@@ -185,12 +192,7 @@ pub fn resolve_request(current: NotchMode, requested: NotchMode) -> NotchMode {
 
 /// Logical window size for each island state. Keeping this pure makes the
 /// compact-sliver rule easy to test without a Windows window handle.
-pub fn size_for_mode(
-    mode: NotchMode,
-    ball: bool,
-    maximised: bool,
-    open_height: f64,
-) -> (f64, f64) {
+pub fn size_for_mode(mode: NotchMode, ball: bool, maximised: bool, open_height: f64) -> (f64, f64) {
     match mode {
         NotchMode::Sliver if ball => BALL,
         NotchMode::Sliver if maximised => COMPACT_SLIVER,
@@ -366,7 +368,11 @@ pub fn should_restore_focus(asked: bool, bar_focused: bool, has_target: bool) ->
 /// Close the bar; `restore_focus` is false after a result opened something
 /// (an app, a file, a page) that is about to take focus itself.
 pub fn fold_bar(app: &AppHandle, restore_focus: bool) {
-    let target = *app.state::<AppState>().insert_target.lock().expect("target");
+    let target = *app
+        .state::<AppState>()
+        .insert_target
+        .lock()
+        .expect("target");
     // Ask before hiding: once hidden, Windows hands focus to some window.
     let focused = island(app).is_some_and(|w| w.is_focused().unwrap_or(false));
     let restore = should_restore_focus(restore_focus, focused, target.is_some());
@@ -386,7 +392,16 @@ pub fn toggle_island(app: &AppHandle) {
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
     if open && visible {
-        close_bar(app);
+        // Let the bar play its fold-away motion and hide itself; close it
+        // here only if the webview doesn't (busy or broken).
+        let _ = app.emit_to(ISLAND, "wisp://fold-request", ());
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if app.state::<AppState>().island.lock().expect("island").mode == NotchMode::Open {
+                close_bar(&app);
+            }
+        });
     } else {
         summon_island(app);
     }
@@ -495,7 +510,10 @@ mod tests {
     #[test]
     fn mode_sizes_hug_the_visible_shape() {
         assert_eq!(size_for_mode(NotchMode::Sliver, false, false, 0.0), SLIVER);
-        assert_eq!(size_for_mode(NotchMode::Sliver, false, true, 0.0), COMPACT_SLIVER);
+        assert_eq!(
+            size_for_mode(NotchMode::Sliver, false, true, 0.0),
+            COMPACT_SLIVER
+        );
         // The compact sliver is only the visible line (116×3 in CSS).
         assert_eq!(COMPACT_SLIVER, (116.0, 3.0));
         // A peek over a maximised app is a normal peek.
@@ -619,7 +637,10 @@ mod tests {
     fn settings_centres_on_the_bars_monitor() {
         // Second monitor to the right at 150%.
         let m = (1920, 0, 2560, 1400, 1.5);
-        assert_eq!(centre_on(m, (880.0, 660.0)), (1920 + (2560 - 1320) / 2, (1400 - 990) / 2));
+        assert_eq!(
+            centre_on(m, (880.0, 660.0)),
+            (1920 + (2560 - 1320) / 2, (1400 - 990) / 2)
+        );
         // Too big: pinned to the work area's corner, never off it.
         assert_eq!(centre_on((0, 40, 800, 600, 1.0), (880.0, 660.0)), (0, 40));
     }
