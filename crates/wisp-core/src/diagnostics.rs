@@ -39,6 +39,7 @@ pub struct DiagnosticsInput<'a> {
 const SAFE_SETTINGS: &[&str] = &[
     "onboardingComplete",
     "indexFiles",
+    "indexDrives",
     "browserSearch",
     "launchAtLogin",
     "alwaysOnTop",

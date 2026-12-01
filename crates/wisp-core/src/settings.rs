@@ -202,6 +202,9 @@ pub struct Settings {
     pub index_files: bool,
     /// Extra folders to index (chosen in a native folder picker; host-only).
     pub index_folders: Vec<String>,
+    /// Also index every fixed drive (minus Windows and program folders), so
+    /// Windows Search isn't needed.
+    pub index_drives: bool,
     /// Search open browser tabs, history and bookmarks from the bar.
     pub browser_search: bool,
     /// "g cats" style shortcuts that search a site.
@@ -376,6 +379,7 @@ impl Default for Settings {
             accent_color: "#78e4f2".into(),
             index_files: true,
             index_folders: Vec::new(),
+            index_drives: true,
             browser_search: true,
             web_shortcuts: default_web_shortcuts(),
             notch_position: NotchPosition::Center,

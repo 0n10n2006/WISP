@@ -63,6 +63,8 @@ export interface Settings {
   indexFiles: boolean;
   /** Extra folders to index (chosen in a folder picker). */
   indexFolders: string[];
+  /** Also index every fixed drive (minus Windows and program folders). */
+  indexDrives: boolean;
   /** Search open browser tabs, history and bookmarks from the bar. */
   browserSearch: boolean;
   /** "g cats" style site searches. */
@@ -302,6 +304,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accentColor: "#78e4f2",
   indexFiles: true,
   indexFolders: [],
+  indexDrives: true,
   browserSearch: true,
   webShortcuts: [
     { prefix: "g", name: "Google", url: "https://www.google.com/search?q=%s" },

@@ -42,7 +42,7 @@ export function SearchTab() {
       live = false;
       off();
     };
-  }, [s?.indexFiles, s?.indexFolders]);
+  }, [s?.indexFiles, s?.indexFolders, s?.indexDrives]);
 
   if (!s) return null;
   const run = async (fn: () => Promise<FilesStatus>, done?: string) => {
@@ -59,9 +59,10 @@ export function SearchTab() {
     <div className="tab">
       <h2>Search</h2>
       <p className="setting-desc">
-        Wisp keeps a list of the names and places of the files in your folders, so typing part of a
-        name in the bar (or saying “open my resume”) finds it at once. File names stay on this PC;
-        Wisp never reads what's inside your files. Programs and scripts are never listed or opened.
+        Wisp keeps a list of the names and places of the files on your PC, so typing part of a name
+        in the bar (or saying “open my resume”) finds it at once. It also searches by meaning:
+        “vacation” finds your Holiday folder. File names stay on this PC; Wisp never reads what's
+        inside your files. Programs and scripts are never listed or opened.
       </p>
       <section className="group">
         <Toggle
@@ -71,6 +72,15 @@ export function SearchTab() {
           checked={s.indexFiles}
           onChange={(indexFiles) => void update({ indexFiles })}
         />
+        {s.indexFiles && (
+          <Toggle
+            id="index-drives"
+            label="Search the whole PC"
+            description="Every drive, except Windows' own and program folders."
+            checked={s.indexDrives}
+            onChange={(indexDrives) => void update({ indexDrives })}
+          />
+        )}
         {s.indexFiles && (
           <div className="row-start">
             <button

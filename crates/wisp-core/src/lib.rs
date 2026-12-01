@@ -18,6 +18,7 @@ pub mod retry;
 pub mod router;
 pub mod sanitize;
 pub mod screen;
+pub mod semantic;
 pub mod settings;
 pub mod shortcuts;
 pub mod storage;

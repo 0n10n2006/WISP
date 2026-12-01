@@ -14,8 +14,11 @@ use std::sync::Mutex;
 
 /// Deepest folder level walked below a root.
 pub const MAX_DEPTH: usize = 12;
-/// Most entries kept in the index.
-pub const MAX_ENTRIES: usize = 300_000;
+/// Most entries kept in the index: whole drives fit (a typical C: drive,
+/// minus Windows and programs, is well under 100k; ~450 bytes each on disk).
+// ponytail: one cap for every root; per-drive budgets if a huge data drive
+// starts crowding out the others.
+pub const MAX_ENTRIES: usize = 1_000_000;
 /// Most results a search returns.
 pub const MAX_RESULTS: usize = 50;
 /// Folders the user may add on top of the standard ones.
@@ -42,6 +45,35 @@ const SKIP_DIRS: &[&str] = &[
     "my pictures",
     "my videos",
 ];
+
+/// Folders skipped only right below a drive root (Windows' own and
+/// installed programs): a user folder called "Windows" elsewhere is kept.
+const SKIP_AT_DRIVE_ROOT: &[&str] = &[
+    "windows",
+    "windows.old",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "recovery",
+    "perflogs",
+    "msocache",
+    "intel",
+    "amd",
+    "nvidia",
+    "drivers",
+    "onedrivetemp",
+    "xboxgames",
+];
+
+/// Whether `root` is a whole drive (`C:\`), not a folder.
+pub fn is_drive_root(root: &Path) -> bool {
+    root.parent().is_none()
+}
+
+/// Whether the folder `name`, right below a drive root, is skipped.
+pub fn skip_at_drive_root(name: &str) -> bool {
+    SKIP_AT_DRIVE_ROOT.contains(&name.to_ascii_lowercase().as_str())
+}
 
 /// File types Wisp never lists or opens: anything that runs code when opened.
 const BLOCKED_EXTS: &[&str] = &[
@@ -280,10 +312,15 @@ pub struct Root {
 impl Root {
     pub fn new(path: impl Into<PathBuf>, user: bool) -> Self {
         let path = path.into();
+        // A drive ("C:\\") has no file name: shown as "C:".
         let label = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            .unwrap_or_else(|| {
+                path.to_string_lossy()
+                    .trim_end_matches(['/', '\\'])
+                    .to_owned()
+            });
         Self { path, label, user }
     }
 }
@@ -393,6 +430,9 @@ pub fn allowed_below(path: &Path, root: &Root, is_dir: bool) -> bool {
     if dirs.iter().any(|d| skip_dir(d)) {
         return false;
     }
+    if is_drive_root(&root.path) && (!dirs.is_empty() || is_dir) && skip_at_drive_root(&parts[0]) {
+        return false;
+    }
     if is_dir {
         !skip_dir(last)
     } else {
@@ -434,6 +474,7 @@ pub fn walk_from(
             return false;
         }
     }
+    let drive = is_drive_root(&root.path);
     let mut stack = vec![(start.to_path_buf(), depth)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
@@ -447,6 +488,9 @@ pub fn walk_from(
             let name = item.file_name().to_string_lossy().into_owned();
             let is_dir = ft.is_dir();
             if (is_dir && skip_dir(&name)) || (!is_dir && skip_file(&name)) {
+                continue;
+            }
+            if is_dir && depth == 0 && drive && skip_at_drive_root(&name) {
                 continue;
             }
             let Ok(meta) = item.metadata() else { continue };
@@ -652,7 +696,24 @@ fn hit_from(r: &rusqlite::Row) -> rusqlite::Result<FileHit> {
 
 pub struct FileIndex {
     conn: Mutex<Connection>,
+    /// Words in indexed names, embedded for search by meaning.
+    terms: Mutex<TermCache>,
 }
+
+#[derive(Default)]
+struct TermCache {
+    terms: std::sync::Arc<crate::semantic::Terms>,
+    /// The connection's change count when built, and when.
+    changes: u64,
+    built: Option<std::time::Instant>,
+}
+
+/// Words are re-read at most this often while the index keeps changing.
+const TERMS_REFRESH: std::time::Duration = std::time::Duration::from_secs(120);
+/// How alike a word must be to the query to count (cosine similarity).
+const MIN_SIMILARITY: f32 = 0.55;
+/// Most related words a query is widened with.
+const MAX_RELATED: usize = 6;
 
 impl FileIndex {
     pub fn open(path: &Path) -> Result<Self> {
@@ -669,12 +730,14 @@ impl FileIndex {
         };
         Ok(Self {
             conn: Mutex::new(conn),
+            terms: Mutex::default(),
         })
     }
 
     pub fn open_in_memory() -> Result<Self> {
         Ok(Self {
             conn: Mutex::new(Self::prepare(Connection::open_in_memory()?)?),
+            terms: Mutex::default(),
         })
     }
 
@@ -698,6 +761,10 @@ impl FileIndex {
             Self::end_bulk_on(&conn)?;
         }
         conn.pragma_update(None, "user_version", INDEX_VERSION)?;
+        // Every word in the search table (for search by meaning).
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS temp.files_vocab USING fts5vocab(main, files_fts, row)",
+        )?;
         Ok(conn)
     }
 
@@ -888,6 +955,11 @@ impl FileIndex {
         }
         let mut scored: Vec<(f64, FileHit)> =
             hits.drain(..).map(|h| (score(&h, &q, now), h)).collect();
+        for (s, h) in self.meaning_matches(&q, kind, now)? {
+            if !scored.iter().any(|(_, o)| o.id == h.id) {
+                scored.push((s, h));
+            }
+        }
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
         Ok(scored
             .into_iter()
@@ -898,6 +970,90 @@ impl FileIndex {
 }
 
 impl FileIndex {
+    /// Files named with words close in meaning to the query ("vacation" →
+    /// Holiday), scored below what matches the query's own words.
+    fn meaning_matches(
+        &self,
+        q: &Query,
+        kind: Option<&str>,
+        now: i64,
+    ) -> Result<Vec<(f64, FileHit)>> {
+        let m = crate::semantic::model();
+        // Whole words the model knows: a half-typed "vaca" means nothing yet.
+        if !q
+            .words
+            .iter()
+            .all(|w| w.len() >= 3 && m.piece_count(w) == 1)
+        {
+            return Ok(Vec::new());
+        }
+        let Some(v) = m.embed(&q.words.join(" ")) else {
+            return Ok(Vec::new());
+        };
+        let terms = self.terms()?;
+        let related: Vec<(String, f32)> = terms
+            .near(&v, MAX_RELATED + q.words.len(), MIN_SIMILARITY)
+            .into_iter()
+            .filter(|(t, _)| !q.words.iter().any(|w| t.starts_with(w.as_str())))
+            .take(MAX_RELATED)
+            .map(|(t, s)| (t.to_string(), s))
+            .collect();
+        let mut out = Vec::new();
+        for (term, sim) in related {
+            let tq = Query {
+                words: vec![term.clone()],
+                kind: q.kind,
+            };
+            let rows = self.with(|c| {
+                let mut stmt = c.prepare_cached(&format!(
+                    "SELECT {HIT_COLS} FROM files_fts JOIN files f ON f.id = files_fts.rowid
+                     WHERE files_fts MATCH ?1 AND (?2 IS NULL OR f.kind = ?2) LIMIT 50"
+                ))?;
+                // The whole word ("cost", not "Costa"): terms are plain letters.
+                let rows = stmt.query_map(params![format!("\"{term}\""), kind], hit_from)?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
+            })?;
+            for h in rows {
+                // At best about as good as a match on the folder alone.
+                out.push((score(&h, &tq, now) * f64::from(sim) * 0.4, h));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Build the words for search by meaning now (after indexing), so the
+    /// first query doesn't wait for it.
+    pub fn warm_terms(&self) {
+        let _ = self.terms();
+    }
+
+    /// The embedded words of the index, rebuilt when it has changed (at
+    /// most every [`TERMS_REFRESH`]).
+    fn terms(&self) -> Result<std::sync::Arc<crate::semantic::Terms>> {
+        let mut cache = self
+            .terms
+            .lock()
+            .map_err(|_| WispError::storage("The file index is unavailable"))?;
+        let changes = self.with(|c| Ok(c.total_changes()))?;
+        let stale = match cache.built {
+            None => true,
+            Some(at) => cache.changes != changes && at.elapsed() >= TERMS_REFRESH,
+        };
+        if stale {
+            let words = self.with(|c| {
+                let mut stmt = c.prepare_cached("SELECT term FROM temp.files_vocab")?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
+            })?;
+            *cache = TermCache {
+                terms: std::sync::Arc::new(crate::semantic::Terms::build(words)),
+                changes,
+                built: Some(std::time::Instant::now()),
+            };
+        }
+        Ok(cache.terms.clone())
+    }
+
     /// Names one typo away from the query ("resmue" → "Resume"): candidates
     /// share the first two letters of each word.
     fn typo_matches(&self, q: &Query, kind: Option<&str>) -> Result<Vec<FileHit>> {
@@ -1050,6 +1206,34 @@ mod tests {
         assert!(skip_dir("$RECYCLE.BIN") && !skip_dir("Invoices"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn drive_roots_are_labelled_and_skip_windows_only_at_the_top() {
+        let c = Root::new("C:\\", false);
+        assert_eq!(c.label, "C:");
+        assert!(is_drive_root(&c.path));
+        assert!(!is_drive_root(Path::new(r"C:\Users")));
+        let p = |s: &str| PathBuf::from(format!(r"C:\{s}"));
+        assert!(!allowed_below(&p("Windows"), &c, true));
+        assert!(!allowed_below(
+            &p(r"Program Files\App\readme.txt"),
+            &c,
+            false
+        ));
+        assert!(allowed_below(&p(r"Projects\Windows\notes.txt"), &c, false));
+        assert!(allowed_below(&p(r"Projects\plan.pdf"), &c, false));
+        // A file merely named like a skipped folder is kept.
+        assert!(allowed_below(&p("windows"), &c, false));
+        // A folder named "Windows" in a normal root is kept.
+        let docs = Root::new(r"C:\Users\u\Documents", false);
+        assert!(allowed_below(
+            Path::new(r"C:\Users\u\Documents\Windows\a.txt"),
+            &docs,
+            false
+        ));
+        assert!(inside_roots(&p(r"Projects\plan.pdf"), &[c]));
+    }
+
     #[test]
     fn queries_split_kind_words() {
         let q = parse_query("open my budget sheet");
@@ -1156,6 +1340,51 @@ mod tests {
         idx.record_open(id, now).unwrap();
         assert_eq!(idx.get(id).unwrap().unwrap().opened, 1);
         assert!(idx.get(9999).unwrap().is_none());
+    }
+
+    #[test]
+    fn search_by_meaning_comes_after_the_words_themselves() {
+        let idx = FileIndex::open_in_memory().unwrap();
+        idx.upsert(
+            &[
+                entry("/d/Holiday", "Holiday", "Documents", FileKind::Folder),
+                entry(
+                    "/d/Holiday/beach.jpg",
+                    "beach.jpg",
+                    "Documents/Holiday",
+                    FileKind::Image,
+                ),
+                entry(
+                    "/d/vacation plan.txt",
+                    "vacation plan.txt",
+                    "Documents",
+                    FileKind::Document,
+                ),
+                entry(
+                    "/d/kernel.txt",
+                    "kernel.txt",
+                    "Documents",
+                    FileKind::Document,
+                ),
+            ],
+            1,
+        )
+        .unwrap();
+        let names = |q: &str| -> Vec<String> {
+            idx.search(q, 10, 1_700_000_000)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.name)
+                .collect()
+        };
+        let found = names("vacation");
+        assert_eq!(found[0], "vacation plan.txt");
+        assert!(found.contains(&"Holiday".to_string()), "{found:?}");
+        assert!(found.contains(&"beach.jpg".to_string()), "{found:?}");
+        assert!(!found.contains(&"kernel.txt".to_string()));
+        // The kind still filters; a half-typed word isn't widened.
+        assert_eq!(names("vacation photos"), vec!["beach.jpg".to_string()]);
+        assert!(names("vaca").iter().all(|n| n.starts_with("vacation")));
     }
 
     #[test]

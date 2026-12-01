@@ -22,6 +22,11 @@ const FULL_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// A big unzip or sync can overflow the watcher again and again: at most one
 /// catch-up walk this often.
 const OVERFLOW_GAP: Duration = Duration::from_secs(10 * 60);
+/// With whole drives watched, caches and updates overflow the watcher all the
+/// time; a whole-disk walk is too costly to repeat that often.
+// ponytail: one gap for every root; watch drives on their own if user folders
+// need faster catch-up after an overflow.
+const OVERFLOW_GAP_DRIVES: Duration = Duration::from_secs(3 * 3600);
 /// Changes are applied once the folder has been quiet this long.
 const DEBOUNCE: Duration = Duration::from_secs(2);
 /// …but never later than this after the first change, however busy it stays.
@@ -66,6 +71,11 @@ fn ignorable(path: &Path, roots: &[Root]) -> bool {
     let Some((last, dirs)) = parts.split_last() else {
         return false;
     };
+    // Windows' own folders on a watched drive change constantly: dropped
+    // without touching the disk.
+    if files::is_drive_root(&root.path) && files::skip_at_drive_root(&parts[0]) {
+        return true;
+    }
     dirs.iter().any(|d| files::skip_dir(d)) || (files::skip_file(last) && !path.is_dir())
 }
 
@@ -224,7 +234,44 @@ pub fn roots_for(app: &AppHandle, settings: &wisp_core::settings::Settings) -> V
             .filter(|f| crate::wallpaper::is_local_folder(f))
             .map(|f| Root::new(PathBuf::from(f), true)),
     );
+    // Drives last: if the entry cap is reached, it's their tail that's cut,
+    // not the user's own folders.
+    if settings.index_drives {
+        roots.extend(fixed_drives().into_iter().map(|d| Root::new(d, false)));
+    }
     files::tidy_roots(roots)
+}
+
+/// Local fixed drives (`C:\`, `D:\`…): no USB sticks, network or CD drives.
+#[cfg(windows)]
+fn fixed_drives() -> Vec<PathBuf> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const DRIVE_FIXED: u32 = 3;
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:\\", (b'A' + i) as char))
+        .filter(|d| {
+            let w: Vec<u16> = d.encode_utf16().chain([0]).collect();
+            unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) == DRIVE_FIXED }
+        })
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn fixed_drives() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// The gap between catch-up walks after the watcher overflows.
+fn overflow_gap(roots: &[Root]) -> Duration {
+    if roots.iter().any(|r| files::is_drive_root(&r.path)) {
+        OVERFLOW_GAP_DRIVES
+    } else {
+        OVERFLOW_GAP
+    }
 }
 
 /// The index's state, with the folders it covers.
@@ -275,6 +322,7 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
         return;
     };
     std::thread::sleep(START_DELAY);
+    db.warm_terms();
     let mut _watcher: Option<notify::RecommendedWatcher> = None;
     // Changed paths waiting to be applied (true: look inside folders too),
     // with when the first and the latest of them arrived.
@@ -313,7 +361,10 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
             let wake = due.map_or(next_full, |d| d.min(next_full));
             match rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(Msg::Rescan) => rescan = true,
-                Ok(Msg::Overflow) => next_full = next_full.min(last_full + OVERFLOW_GAP),
+                Ok(Msg::Overflow) => {
+                    let gap = overflow_gap(&state.files.roots());
+                    next_full = next_full.min(last_full + gap);
+                }
                 Ok(Msg::Clear) => {
                     _watcher = None;
                     pending.clear();
@@ -415,7 +466,13 @@ fn watch(app: &AppHandle, tx: &mpsc::Sender<Msg>) -> Option<notify::RecommendedW
     })
     .ok()?;
     let state = app.state::<AppState>();
-    for r in roots_for(app, &state.settings()) {
+    let roots = roots_for(app, &state.settings());
+    // A folder inside a watched drive is already covered by it.
+    for r in roots.iter().filter(|r| {
+        !roots
+            .iter()
+            .any(|o| o.path != r.path && r.path.starts_with(&o.path))
+    }) {
         let _ = w.watch(&r.path, RecursiveMode::Recursive);
     }
     Some(w)
@@ -477,6 +534,7 @@ fn full_pass(app: &AppHandle, db: &FileIndex, roots: &[Root]) {
     }
     *files.scanned.lock().expect("scanned") = total;
     files.recount();
+    db.warm_terms();
     files.indexing.store(false, Ordering::SeqCst);
     emit(app);
 }
@@ -658,6 +716,27 @@ mod tests {
         assert_eq!(apply_at(t0, t0), t0 + DEBOUNCE);
         let busy = t0 + Duration::from_secs(60);
         assert_eq!(apply_at(t0, busy), t0 + MAX_WAIT);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_noise_is_dropped_and_overflows_wait_longer() {
+        let roots = vec![
+            Root::new(r"C:\Users\u\Documents", false),
+            Root::new(r"C:\", false),
+        ];
+        assert!(ignorable(Path::new(r"C:\Windows\Temp\x.log"), &roots));
+        assert!(ignorable(
+            Path::new(r"C:\ProgramData\App\state.json"),
+            &roots
+        ));
+        assert!(!ignorable(Path::new(r"C:\Projects\plan.pdf"), &roots));
+        assert!(!ignorable(
+            Path::new(r"C:\Users\u\Documents\Windows\a.txt"),
+            &roots
+        ));
+        assert_eq!(overflow_gap(&roots), OVERFLOW_GAP_DRIVES);
+        assert_eq!(overflow_gap(&roots[..1]), OVERFLOW_GAP);
     }
 
     #[test]

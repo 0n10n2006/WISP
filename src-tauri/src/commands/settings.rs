@@ -75,7 +75,10 @@ pub fn apply(app: &AppHandle, old: &Settings, new: &Settings) {
     if old.browser_search && !new.browser_search {
         app.state::<AppState>().browsers.forget();
     }
-    if old.index_files != new.index_files || old.index_folders != new.index_folders {
+    if old.index_files != new.index_files
+        || old.index_folders != new.index_folders
+        || old.index_drives != new.index_drives
+    {
         app.state::<AppState>().files.reconfigure(new.index_files);
     }
     if old.clipboard_history && !new.clipboard_history {
