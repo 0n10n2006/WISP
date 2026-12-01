@@ -35,9 +35,9 @@ describe("Fluent-style search in the bar", () => {
     const user = await openBar();
     await user.type(await box(), "processes{Tab}");
     expect(await screen.findByRole("button", { name: /searching processes/i })).toBeInTheDocument();
-    // Tab still toggles Web for ordinary text.
+    // Ctrl+W toggles Web; Tab on ordinary text is left alone.
     await user.type(await box(), "{Backspace}");
-    await user.type(await box(), "weather{Tab}");
+    await user.type(await box(), "weather{Control>}w{/Control}");
     expect(screen.getByRole("button", { name: "Web" })).toHaveAttribute("aria-pressed", "true");
   });
 

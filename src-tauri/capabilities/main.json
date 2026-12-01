@@ -89,6 +89,7 @@
     "allow-open-external",
     "allow-copy-text",
     "allow-insert-text",
+    "allow-file-copy-path",
     "allow-controls-state",
     "allow-now-playing",
     "allow-set-volume",

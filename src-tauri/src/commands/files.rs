@@ -42,6 +42,30 @@ pub async fn file_reveal(app: AppHandle, id: i64) -> CmdResult<String> {
         .map_err(|e| WispError::internal(e.to_string()))?
 }
 
+/// Copy a file's full path to the clipboard. The host copies it, so the
+/// path never reaches the webview (which only knows ids).
+#[tauri::command]
+pub async fn file_copy_path(app: AppHandle, id: i64) -> CmdResult<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if !state.settings().index_files {
+            return Err(WispError::invalid("File search is off."));
+        }
+        let hit = state
+            .files
+            .get(id)
+            .ok_or_else(|| WispError::invalid("That file isn't in the index any more."))?;
+        let path =
+            wisp_core::files::check_openable(&hit, &fileindex::roots_for(&app, &state.settings()))?;
+        app.clipboard()
+            .write_text(path.to_string_lossy().into_owned())
+            .map_err(|e| WispError::internal(format!("Couldn't copy: {e}")))
+    })
+    .await
+    .map_err(|e| WispError::internal(e.to_string()))?
+}
+
 #[tauri::command]
 pub fn files_status(app: AppHandle) -> FilesStatus {
     status(&app)

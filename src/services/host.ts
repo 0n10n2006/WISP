@@ -202,6 +202,9 @@ export interface Host {
   copyText(text: string): Promise<void>;
   /** Paste into the app the bar was opened from, then restore the clipboard. */
   insertText(text: string): Promise<void>;
+  /** Copy an indexed file's full path (copied by the host: the path never
+   * comes to the webview). */
+  fileCopyPath(id: number): Promise<void>;
 
   /** Dashboard: controls. */
   controlsState(): Promise<ControlsState>;
