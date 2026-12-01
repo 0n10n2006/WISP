@@ -100,13 +100,10 @@ function primaryLabel(r: BarResult): string {
   }
 }
 
-/** What Ctrl+C copies and Insert pastes: a path, a link or an answer. */
+/** The text Ctrl+C copies and Insert pastes: a link or an answer. (A
+ * file's path stays on the host: see `copyResult`.) */
 function copyTextFor(r: BarResult | undefined): string | null {
   switch (r?.kind) {
-    case "file":
-      // ponytail: the index only gives a display folder ("Downloads/Invoices"),
-      // not the full path; add one to FileHit if a real path is needed.
-      return r.file.folder ? `${r.file.folder}/${r.file.name}` : r.file.name;
     case "web":
       return r.url;
     case "history":
@@ -130,7 +127,7 @@ function actionsFor(r: BarResult, insertApp: string | null): MenuAction[] {
       shortcut: "Ctrl+Enter",
     });
   const text = copyTextFor(r);
-  if (text && r.kind !== "calc")
+  if ((text && r.kind !== "calc") || r.kind === "file")
     list.push({
       id: "copy",
       label: r.kind === "file" ? "Copy path" : "Copy link",
@@ -139,6 +136,27 @@ function actionsFor(r: BarResult, insertApp: string | null): MenuAction[] {
   if (text && insertApp)
     list.push({ id: "insert", label: `Insert into ${insertApp}`, shortcut: "Alt+Enter" });
   return list;
+}
+
+/** Whether Ctrl+C / Copy has something to copy for this result. */
+function canCopy(r: BarResult | undefined): boolean {
+  return r?.kind === "file" || copyTextFor(r) !== null;
+}
+
+/** Copy a result: a file's full path is copied by the host (the webview
+ * never sees it), anything else as text. */
+function copyResult(r: BarResult) {
+  if (r.kind !== "file") {
+    const text = copyTextFor(r);
+    if (text) copy(text);
+    return;
+  }
+  host()
+    .fileCopyPath(r.file.id)
+    .then(
+      () => toast(`Copied the path of ${r.file.name}`, "success"),
+      (e) => toast(toWispError(e).message, "warning", 3500),
+    );
 }
 
 function copy(text: string) {
@@ -572,7 +590,7 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     if (id === "open") submit(r);
     else if (id === "think") void runResult(r, { web, think: true });
     else if (id === "alt") void runResult(r, { web, think, alt: true });
-    else if (id === "copy" && text) copy(text);
+    else if (id === "copy") copyResult(r);
     else if (id === "insert" && text) void insertText(text);
   };
 
@@ -634,11 +652,12 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
       ctrl &&
       e.key.toLowerCase() === "c" &&
       box.selectionStart === box.selectionEnd &&
-      copyTextFor(current)
+      current &&
+      canCopy(current)
     ) {
       // Ctrl+C with no text selected copies the result's path, link or answer.
       e.preventDefault();
-      copy(copyTextFor(current)!);
+      copyResult(current);
     } else if (pick && results[Number(pick[1]) - 1]) {
       // Alt+1…9 runs that row.
       e.preventDefault();
@@ -650,7 +669,14 @@ export const CommandBar = forwardRef<CommandBarHandle, { onClose(): void }>(func
     ) {
       e.preventDefault();
       openMenuAtRow();
-    } else if (plain && results.length && (e.key === "Home" || e.key === "End")) {
+    } else if (
+      ctrl &&
+      !e.shiftKey &&
+      !e.altKey &&
+      results.length &&
+      (e.key === "Home" || e.key === "End")
+    ) {
+      // Ctrl+Home/End jump in the list; plain Home/End stay with the text.
       e.preventDefault();
       moveTo(e.key === "Home" ? 0 : results.length - 1);
     } else if (plain && results.length && (e.key === "PageUp" || e.key === "PageDown")) {

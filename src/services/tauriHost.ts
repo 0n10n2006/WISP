@@ -177,6 +177,7 @@ export function createTauriHost(): Host {
     openExternal: (url) => call("open_external", { url }),
     copyText: (text) => call("copy_text", { text }),
     insertText: (text) => call("insert_text", { text }),
+    fileCopyPath: (id) => call("file_copy_path", { id }),
 
     controlsState: () => call("controls_state"),
     nowPlaying: () => call("now_playing"),

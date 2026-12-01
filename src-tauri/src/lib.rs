@@ -337,6 +337,7 @@ pub fn run() {
             commands::system::open_external,
             commands::system::copy_text,
             commands::insert::insert_text,
+            commands::files::file_copy_path,
             commands::dashboard::controls_state,
             commands::dashboard::now_playing,
             commands::dashboard::set_volume,

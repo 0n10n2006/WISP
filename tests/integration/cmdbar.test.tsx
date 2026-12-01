@@ -50,17 +50,18 @@ describe("Command bar actions menu", () => {
 
   it("Shift+F10 opens it from the keyboard; arrows + Enter run; Esc gives focus back", async () => {
     const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "island" });
-    const copy = vi.spyOn(h, "copyText");
+    const copyPath = vi.spyOn(h, "fileCopyPath");
     vi.spyOn(h, "foregroundApp").mockResolvedValue("notepad");
     const user = await openBar();
     await resumes(user);
     await user.keyboard("{Shift>}{F10}{/Shift}");
     const menu = await screen.findByRole("menu");
-    // Insert appears when there's an app to insert into.
-    expect(within(menu).getByRole("menuitem", { name: /insert into notepad/i })).toBeVisible();
+    // A file's path stays on the host, so files have no Insert (links and
+    // answers do).
+    expect(within(menu).queryByRole("menuitem", { name: /insert into/i })).toBeNull();
     expect(within(menu).getAllByRole("menuitem")[0]).toHaveFocus();
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    await waitFor(() => expect(copy).toHaveBeenCalledWith("Documents/Resume.pdf"));
+    await waitFor(() => expect(copyPath).toHaveBeenCalled());
     expect(screen.queryByRole("menu")).toBeNull();
 
     // The Menu key opens it too; Esc closes it and the bar stays open.
@@ -88,26 +89,30 @@ describe("Command bar keys", () => {
     expect(web).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("Home/End/PageUp/PageDown move; Alt+N runs row N; Ctrl+C copies the path", async () => {
+  it("Ctrl+Home/End and PageUp/PageDown move; Alt+N runs row N; Ctrl+C copies the path", async () => {
     const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "island" });
     const open = vi.spyOn(h, "fileOpen");
-    const copy = vi.spyOn(h, "copyText");
+    const copyPath = vi.spyOn(h, "fileCopyPath");
     const user = await openBar();
     await resumes(user);
     const rows = await options();
     const last = rows.length - 1;
+    // Plain End stays in the text.
     await user.keyboard("{End}");
+    expect((await options())[0]).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Control>}{End}{/Control}");
     expect((await options())[last]).toHaveAttribute("aria-selected", "true");
-    await user.keyboard("{Home}");
+    await user.keyboard("{Control>}{Home}{/Control}");
     expect((await options())[0]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{PageDown}");
     expect((await options())[Math.min(5, last)]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{PageUp}");
     expect((await options())[0]).toHaveAttribute("aria-selected", "true");
 
-    // Ctrl+C with no text selected copies the selected file's path.
+    // Ctrl+C with no text selected has the host copy the file's full path
+    // (by id: the path itself never reaches the webview).
     await user.keyboard("{Control>}c{/Control}");
-    await waitFor(() => expect(copy).toHaveBeenCalledWith("Documents/Resume.pdf"));
+    await waitFor(() => expect(copyPath).toHaveBeenCalledWith(1));
 
     const n = rows.findIndex((o) => o.textContent?.includes("Resume 2023")) + 1;
     await user.keyboard(`{Alt>}[Digit${n}]{/Alt}`);

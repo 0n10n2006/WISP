@@ -1258,6 +1258,7 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
     },
     // The browser can't paste into another app; pretend it worked.
     insertText: async () => {},
+    fileCopyPath: async () => {},
 
     controlsState: async () => controls,
     nowPlaying: async () => controls.nowPlaying,

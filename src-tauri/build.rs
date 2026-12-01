@@ -92,6 +92,7 @@ const COMMANDS: &[&str] = &[
     "open_external",
     "copy_text",
     "insert_text",
+    "file_copy_path",
     "controls_state",
     "now_playing",
     "set_volume",
