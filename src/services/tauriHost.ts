@@ -16,6 +16,7 @@ import type {
   IslandLayout,
   SettingsSnapshot,
   ShortcutAction,
+  SystemTheme,
   HoldEvent,
   Heard,
   FilesStatus,
@@ -75,6 +76,9 @@ export function createTauriHost(): Host {
     kind: "tauri",
     windowKind: () => kind,
     initialTab: () => new URLSearchParams(window.location.search).get("tab"),
+
+    systemTheme: () => call<SystemTheme>("system_theme"),
+    onSystemTheme: (cb) => subscribe<SystemTheme>("wisp://system-theme", cb),
 
     getSettings: () => call<SettingsSnapshot>("get_settings"),
     updateSettings: (patch) => call<SettingsSnapshot>("update_settings", { patch }),

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DASHBOARD_TABS } from "../../lib/commands";
+import { host } from "../../services/host";
 import type {
   Accent,
   BallCorner,
@@ -85,6 +86,7 @@ function DashboardTabsEditor({
 }
 
 const ACCENTS: { value: Accent; label: string }[] = [
+  { value: "windows", label: "Windows accent" },
   { value: "cyan", label: "Cyan" },
   { value: "lavender", label: "Lavender" },
   { value: "ember", label: "Ember" },
@@ -92,9 +94,28 @@ const ACCENTS: { value: Accent; label: string }[] = [
   { value: "custom", label: "Your colour" },
 ];
 
+/** The Windows accent colour, for its swatch, kept current. */
+function useWindowsAccent(): string | null {
+  const [accent, setAccent] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void host()
+      .systemTheme()
+      .then((t) => live && setAccent(t.accent))
+      .catch(() => {});
+    const off = host().onSystemTheme((t) => setAccent(t.accent));
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  return accent;
+}
+
 export function NotchTab() {
   const s = useSettings((st) => st.snapshot?.settings);
   const update = useSettings((st) => st.update);
+  const windowsAccent = useWindowsAccent();
   if (!s) return null;
   return (
     <div className="tab">
@@ -218,7 +239,15 @@ export function NotchTab() {
                   checked={s.accent === a.value}
                   onChange={() => void update({ accent: a.value })}
                 />
-                <span className="swatch-dot" aria-hidden />
+                <span
+                  className="swatch-dot"
+                  aria-hidden
+                  style={
+                    a.value === "windows"
+                      ? { background: windowsAccent ?? "var(--color-accent)" }
+                      : undefined
+                  }
+                />
                 {a.label}
               </label>
             ))}

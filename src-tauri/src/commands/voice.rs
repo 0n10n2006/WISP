@@ -60,8 +60,8 @@ pub async fn voice_start(
         ));
     }
     if target == VoiceTarget::App {
-        // Type into the app in front (Wisp's own windows don't count).
-        if let Some(t) = foreground::current() {
+        // Type into the app the user is in (not Wisp, the taskbar or desktop).
+        if let Some(t) = foreground::last_app() {
             *state.insert_target.lock().expect("target") = Some(t);
         }
     }

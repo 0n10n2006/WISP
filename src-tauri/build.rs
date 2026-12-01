@@ -124,6 +124,7 @@ const COMMANDS: &[&str] = &[
     "open_windows",
     "switch_window",
     "screen_status",
+    "system_theme",
 ];
 
 fn main() {

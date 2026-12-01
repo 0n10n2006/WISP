@@ -48,7 +48,9 @@ pub enum Tone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
+    /// Follows the Windows accent colour.
     #[default]
+    Windows,
     Cyan,
     Lavender,
     Ember,
@@ -371,7 +373,7 @@ impl Default for Settings {
             clipboard_history: false,
             weather_place: None,
             persona: Persona::default(),
-            accent: Accent::Cyan,
+            accent: Accent::Windows,
             starred_apps: Vec::new(),
             focus_minutes: 25,
             recent_wallpapers: Vec::new(),

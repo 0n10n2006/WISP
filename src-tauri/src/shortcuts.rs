@@ -77,8 +77,8 @@ fn dispatch(app: &AppHandle, action: &str) {
         }
         "dictation" => {
             // Voice typing goes into the app in front: don't open the bar
-            // over it, just remember it.
-            if let Some(t) = crate::foreground::current() {
+            // over it, just remember it (never the taskbar or desktop).
+            if let Some(t) = crate::foreground::last_app() {
                 *app.state::<crate::state::AppState>()
                     .insert_target
                     .lock()
