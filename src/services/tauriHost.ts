@@ -109,7 +109,7 @@ export function createTauriHost(): Host {
     setIslandMode: (mode, height) =>
       call<IslandLayout>("set_island_mode", { mode, height: height ?? null }),
     onIslandLayout: (cb) => subscribe<IslandLayout>("wisp://layout", cb),
-    hideIsland: () => call("hide_island"),
+    hideIsland: (restoreFocus) => call("hide_island", { restoreFocus: restoreFocus ?? false }),
     setTucked: (tucked) => call("set_tucked", { tucked }),
     onTucked: (cb) => subscribe<boolean>("wisp://tucked", cb),
     onBlur: (cb) => subscribe<null>("wisp://blur", () => cb()),

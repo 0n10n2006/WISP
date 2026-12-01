@@ -181,6 +181,38 @@ mod imp {
         }
     }
 
+    /// A window the user works in: not Wisp, not the desktop, taskbar or
+    /// Start, not a hidden or tool window.
+    fn real_app(h: HWND) -> bool {
+        if h.0.is_null() {
+            return false;
+        }
+        let pid = pid_of(h);
+        let ex = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32;
+        pid != 0
+            && pid != std::process::id()
+            && unsafe { IsWindowVisible(h) }.as_bool()
+            && ex & WS_EX_TOOLWINDOW.0 == 0
+            && !SHELL_CLASSES.contains(&class_of(h).as_str())
+    }
+
+    /// The window in front, if it's a real app.
+    pub fn real_app_in_front() -> Option<isize> {
+        let h = unsafe { GetForegroundWindow() };
+        real_app(h).then_some(h.0 as isize)
+    }
+
+    /// The centre of the monitor window `id` is on (nearest one if it's
+    /// off screen), in physical pixels.
+    pub fn monitor_centre(id: i64) -> Option<(f64, f64)> {
+        let m = unsafe { MonitorFromWindow(hwnd(id as isize), MONITOR_DEFAULTTONEAREST) };
+        let r = monitor_rect(m)?;
+        Some((
+            (r.left as f64 + r.right as f64) / 2.0,
+            (r.top as f64 + r.bottom as f64) / 2.0,
+        ))
+    }
+
     fn cloaked(h: HWND) -> bool {
         let mut v: u32 = 0;
         unsafe {
@@ -306,6 +338,11 @@ mod imp {
     ) {
         if event == EVENT_SYSTEM_FOREGROUND {
             unsafe { follow_foreground() };
+            // Remember the app the user works in, so whichever way the bar
+            // opens it knows where they came from.
+            if real_app(h) {
+                crate::foreground::remember(crate::foreground::Target::from_id(h.0 as i64));
+            }
         }
         // Size/position changes only matter for the window in front.
         if event == EVENT_OBJECT_LOCATIONCHANGE
@@ -347,6 +384,11 @@ mod imp {
                     flags,
                 );
                 follow_foreground();
+                // Start from the app in front now, before any switch happens.
+                let fg = GetForegroundWindow();
+                if real_app(fg) {
+                    crate::foreground::remember(crate::foreground::Target::from_id(fg.0 as i64));
+                }
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -373,6 +415,15 @@ mod imp {
         false
     }
     pub fn watch_foreground(_notify: impl Fn() + Send + Sync + 'static) {}
+    pub fn real_app_in_front() -> Option<isize> {
+        None
+    }
+    pub fn monitor_centre(_id: i64) -> Option<(f64, f64)> {
+        None
+    }
 }
 
-pub use imp::{facts, focus_app_window, focus_window, open_windows, watch_foreground};
+pub use imp::{
+    facts, focus_app_window, focus_window, monitor_centre, open_windows, real_app_in_front,
+    watch_foreground,
+};

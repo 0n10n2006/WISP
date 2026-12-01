@@ -140,9 +140,13 @@ pub fn run() {
                         WindowEvent::Focused(false) if !capture::hiding(&h) => {
                             let _ = h.emit_to(windows::ISLAND, "wisp://blur", ());
                         }
-                        // Windows rescaled the notch (another monitor's DPI):
-                        // the next layout must be applied in full.
-                        WindowEvent::ScaleFactorChanged { .. } => windows::forget_rect(),
+                        // Windows rescaled the notch (another monitor's DPI, or
+                        // the scale setting changed): lay it out again. Queued,
+                        // not inline, as this can fire inside our own move.
+                        WindowEvent::ScaleFactorChanged { .. } => {
+                            let a = h.clone();
+                            let _ = h.run_on_main_thread(move || windows::reapply_layout(&a));
+                        }
                         _ => {}
                     }
                 });

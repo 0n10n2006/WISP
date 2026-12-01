@@ -175,7 +175,7 @@ export function NotchTab() {
         <Toggle
           id="fold-on-leave"
           label="Fold away when the mouse leaves"
-          description="The bar folds itself up a moment after you move away, unless you're typing, recording or waiting on an answer."
+          description="An empty bar folds itself up a moment after you move away. Once you've typed something or there's an answer, it stays until you click elsewhere."
           checked={s.foldOnLeave}
           onChange={(foldOnLeave) => void update({ foldOnLeave })}
         />

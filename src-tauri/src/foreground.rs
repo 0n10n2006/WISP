@@ -4,6 +4,35 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target(isize);
 
+impl Target {
+    pub fn from_id(id: i64) -> Self {
+        Target(id as isize)
+    }
+    /// The window's id, as `desktop` uses it.
+    pub fn id(self) -> i64 {
+        self.0 as i64
+    }
+}
+
+/// The last real app window (not Wisp, not the taskbar or desktop) that came
+/// to the front, kept up to date by the foreground hook in `desktop`.
+static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+pub fn remember(t: Target) {
+    LAST_APP.store(t.0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The app the user is working in: the real app in front, else the last one
+/// that was (Wisp or the shell may be in front right now).
+pub fn last_app() -> Option<Target> {
+    if let Some(t) = crate::desktop::real_app_in_front() {
+        return Some(Target(t));
+    }
+    let id = LAST_APP.load(std::sync::atomic::Ordering::Relaxed);
+    let t = Target(id);
+    (id != 0 && is_valid(t)).then_some(t)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Target;

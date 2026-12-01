@@ -47,9 +47,11 @@ pub fn set_island_mode(app: AppHandle, mode: NotchMode, height: Option<f64>) -> 
     }
 }
 
+/// Close the bar. `restore_focus`: give focus back to the app the user came
+/// from (when dismissing it), not after a result opened something.
 #[tauri::command]
-pub fn hide_island(app: AppHandle) {
-    windows::close_bar(&app);
+pub fn hide_island(app: AppHandle, restore_focus: Option<bool>) {
+    windows::fold_bar(&app, restore_focus.unwrap_or(false));
 }
 
 #[tauri::command]

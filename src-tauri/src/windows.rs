@@ -50,22 +50,28 @@ pub fn island(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(ISLAND)
 }
 
-/// (x, y, w, h, scale) of the work area of the monitor under the cursor,
-/// falling back to the primary monitor.
-fn target_monitor(win: &WebviewWindow) -> Option<(i32, i32, i32, i32, f64)> {
-    let cursor = win.cursor_position().ok();
+/// Which of the monitors (x, y, w, h) contains `point`.
+pub fn monitor_index(point: (f64, f64), monitors: &[(i32, i32, u32, u32)]) -> Option<usize> {
+    monitors.iter().position(|&(x, y, w, h)| {
+        point.0 >= x as f64
+            && point.1 >= y as f64
+            && point.0 < (x + w as i32) as f64
+            && point.1 < (y + h as i32) as f64
+    })
+}
+
+/// (x, y, w, h, scale) of the work area of the monitor at `at` (physical
+/// pixels), or under the cursor, falling back to the primary monitor.
+fn target_monitor(win: &WebviewWindow, at: Option<(f64, f64)>) -> Option<Monitor> {
+    let point = at.or_else(|| win.cursor_position().ok().map(|c| (c.x, c.y)));
     let monitors = win.available_monitors().unwrap_or_default();
-    let pick = cursor
-        .and_then(|c| {
-            monitors.iter().find(|m| {
-                let (p, s) = (m.position(), m.size());
-                c.x >= p.x as f64
-                    && c.y >= p.y as f64
-                    && c.x < (p.x + s.width as i32) as f64
-                    && c.y < (p.y + s.height as i32) as f64
-            })
-        })
-        .cloned()
+    let rects: Vec<_> = monitors
+        .iter()
+        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+        .collect();
+    let pick = point
+        .and_then(|p| monitor_index(p, &rects))
+        .map(|i| monitors[i].clone())
         .or_else(|| win.primary_monitor().ok().flatten())?;
     let a = pick.work_area();
     Some((
@@ -173,6 +179,17 @@ pub fn resolve_request(current: NotchMode, requested: NotchMode) -> NotchMode {
 
 /// Switch the island's mode. `height` (logical) is used for the open bar.
 pub fn set_mode(app: &AppHandle, mode: NotchMode, height: Option<f64>) -> IslandLayout {
+    set_mode_at(app, mode, height, None)
+}
+
+/// Like `set_mode`, on the monitor at `at` (physical pixels) instead of the
+/// one under the cursor.
+fn set_mode_at(
+    app: &AppHandle,
+    mode: NotchMode,
+    height: Option<f64>,
+    at: Option<(f64, f64)>,
+) -> IslandLayout {
     let state = app.state::<AppState>();
     let Some(win) = island(app) else {
         return IslandLayout::default();
@@ -200,11 +217,17 @@ pub fn set_mode(app: &AppHandle, mode: NotchMode, height: Option<f64>) -> Island
     // Never hold a lock across a window call: off the main thread those calls
     // wait for the main thread, which may itself be waiting for the lock.
     let staying_open = mode == NotchMode::Open && before.mode == NotchMode::Open;
+    if mode == NotchMode::Open && !staying_open {
+        // However the bar opens (shortcut or a click on the notch), remember
+        // the app the user came from: insertions, suggestions and the AI's
+        // context are about that app, and closing gives focus back to it.
+        *state.insert_target.lock().expect("target") = crate::foreground::last_app();
+    }
     let cached = *OPEN_MONITOR.lock().expect("monitor");
     let monitor = match cached {
-        Some(m) if staying_open => Some(m),
+        Some(m) if staying_open && at.is_none() => Some(m),
         _ => {
-            let m = target_monitor(&win);
+            let m = target_monitor(&win, at);
             *OPEN_MONITOR.lock().expect("monitor") = m;
             m
         }
@@ -236,10 +259,20 @@ pub fn set_mode(app: &AppHandle, mode: NotchMode, height: Option<f64>) -> Island
     layout
 }
 
-/// Forget the cached rect (e.g. after Windows rescaled the window), so the
-/// next layout is applied in full.
-pub fn forget_rect() {
+/// Windows rescaled the island (another monitor's DPI, or the scale setting
+/// changed): apply the current layout again in full, on the same monitor,
+/// with that monitor's fresh scale and work area.
+pub fn reapply_layout(app: &AppHandle) {
     *LAST_RECT.lock().expect("rect") = None;
+    let layout = *app.state::<AppState>().island.lock().expect("island");
+    let cached = *OPEN_MONITOR.lock().expect("monitor");
+    let at = cached.map(work_area_centre);
+    set_mode_at(app, layout.mode, None, at);
+}
+
+/// Centre of a monitor's work area, in physical pixels.
+fn work_area_centre(m: Monitor) -> (f64, f64) {
+    (m.0 as f64 + m.2 as f64 / 2.0, m.1 as f64 + m.3 as f64 / 2.0)
 }
 
 /// Backwards-compatible helper: open the bar or return to the sliver.
@@ -277,8 +310,31 @@ pub fn sliver_wanted(app: &AppHandle) -> bool {
     !s.tucked && !*state.fullscreen_active.lock().expect("fullscreen")
 }
 
-/// Close the bar: back to the sliver, or hidden when tucked/fullscreen.
+/// Close the bar: back to the sliver, or hidden when tucked/fullscreen. Focus
+/// goes back to the app the user came from.
 pub fn close_bar(app: &AppHandle) {
+    fold_bar(app, true);
+}
+
+/// Whether closing the bar should hand focus back to the app the user came
+/// from: only when asked and the bar still has focus. If something else is in
+/// front, a result (or the user) already moved focus there.
+pub fn should_restore_focus(asked: bool, bar_focused: bool, has_target: bool) -> bool {
+    asked && bar_focused && has_target
+}
+
+/// Close the bar; `restore_focus` is false after a result opened something
+/// (an app, a file, a page) that is about to take focus itself.
+pub fn fold_bar(app: &AppHandle, restore_focus: bool) {
+    let target = *app.state::<AppState>().insert_target.lock().expect("target");
+    // Ask before hiding: once hidden, Windows hands focus to some window.
+    let focused = island(app).is_some_and(|w| w.is_focused().unwrap_or(false));
+    let restore = should_restore_focus(restore_focus, focused, target.is_some());
+    // Hand focus back while Wisp still owns it: once hidden, Windows may
+    // refuse to let Wisp bring another window forward.
+    if let Some(t) = target.filter(|_| restore) {
+        crate::desktop::focus_window(t.id());
+    }
     set_mode(app, NotchMode::Sliver, None);
     set_island_visible(app, sliver_wanted(app));
 }
@@ -296,16 +352,14 @@ pub fn toggle_island(app: &AppHandle) {
     }
 }
 
-/// Open the command bar focused, remembering the app the user came from.
+/// Open the command bar focused, on the monitor of the app the user is in.
 pub fn summon_island(app: &AppHandle) {
     let Some(win) = island(app) else { return };
-    if let Some(t) = crate::foreground::current() {
-        *app.state::<AppState>()
-            .insert_target
-            .lock()
-            .expect("target") = Some(t);
-    }
-    set_mode(app, NotchMode::Open, None);
+    let open = app.state::<AppState>().island.lock().expect("island").mode == NotchMode::Open;
+    let at = crate::foreground::last_app()
+        .filter(|_| !open)
+        .and_then(|t| crate::desktop::monitor_centre(t.id()));
+    set_mode_at(app, NotchMode::Open, None, at);
     set_island_visible(app, true);
     let _ = win.set_focus();
     let _ = app.emit_to(ISLAND, "wisp://focus-prompt", ());
@@ -322,6 +376,17 @@ pub fn set_tucked(app: &AppHandle, tucked: bool) {
         s.tucked = tucked;
         Ok(s)
     });
+}
+
+/// Logical size of a new Settings window.
+const SETTINGS_SIZE: (f64, f64) = (880.0, 660.0);
+
+/// Physical top-left that centres a `logical` sized window on `m`'s work area.
+pub fn centre_on(m: Monitor, logical: (f64, f64)) -> (i32, i32) {
+    let (mx, my, mw, mh, scale) = m;
+    let w = ((logical.0 * scale).round() as i32).min(mw);
+    let h = ((logical.1 * scale).round() as i32).min(mh);
+    (mx + (mw - w) / 2, my + (mh - h) / 2)
 }
 
 pub fn open_settings(app: &AppHandle, tab: Option<String>) {
@@ -352,14 +417,24 @@ pub fn open_settings(app: &AppHandle, tab: Option<String>) {
         if app.get_webview_window(SETTINGS).is_some() {
             return;
         }
+        // On the bar's monitor, not wherever Windows centres new windows.
+        let cached = *OPEN_MONITOR.lock().expect("monitor");
+        let monitor = cached.or_else(|| island(&app).and_then(|w| target_monitor(&w, None)));
         if let Ok(win) = WebviewWindowBuilder::new(&app, SETTINGS, WebviewUrl::App(url.into()))
             .title("Wisp Settings")
-            .inner_size(880.0, 660.0)
+            .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
             .min_inner_size(640.0, 480.0)
             .center()
+            .visible(false)
             .build()
         {
+            if let Some(m) = monitor {
+                let (x, y) = centre_on(m, SETTINGS_SIZE);
+                let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+            }
             crate::chrome::apply_theme(&win, theme);
+            let _ = win.show();
+            let _ = win.set_focus();
         }
     });
 }
@@ -454,6 +529,43 @@ mod tests {
             Anchor::from_settings(&ball),
             Anchor::Corner(BallCorner::BottomRight)
         );
+    }
+
+    #[test]
+    fn picks_the_monitor_holding_the_point() {
+        // Primary at 0,0; a second one to its left; a third above.
+        let ms = [
+            (0, 0, 1920, 1080),
+            (-1280, 100, 1280, 1024),
+            (0, -1440, 2560, 1440),
+        ];
+        assert_eq!(monitor_index((960.0, 540.0), &ms), Some(0));
+        assert_eq!(monitor_index((-640.0, 600.0), &ms), Some(1));
+        assert_eq!(monitor_index((1280.0, -720.0), &ms), Some(2));
+        // Right edge belongs to the next monitor, not this one.
+        assert_eq!(monitor_index((1920.0, 10.0), &ms), None);
+        assert_eq!(monitor_index((-5000.0, 0.0), &ms), None);
+    }
+
+    #[test]
+    fn focus_goes_back_only_when_the_bar_still_has_it() {
+        // Esc or the shortcut: the bar is focused, so give focus back.
+        assert!(should_restore_focus(true, true, true));
+        // A click elsewhere or a switched window already moved focus.
+        assert!(!should_restore_focus(true, false, true));
+        // A launched app will take focus itself.
+        assert!(!should_restore_focus(false, true, true));
+        // Nowhere to go back to.
+        assert!(!should_restore_focus(true, true, false));
+    }
+
+    #[test]
+    fn settings_centres_on_the_bars_monitor() {
+        // Second monitor to the right at 150%.
+        let m = (1920, 0, 2560, 1400, 1.5);
+        assert_eq!(centre_on(m, (880.0, 660.0)), (1920 + (2560 - 1320) / 2, (1400 - 990) / 2));
+        // Too big: pinned to the work area's corner, never off it.
+        assert_eq!(centre_on((0, 40, 800, 600, 1.0), (880.0, 660.0)), (0, 40));
     }
 
     #[test]

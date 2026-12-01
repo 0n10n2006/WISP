@@ -77,6 +77,13 @@ const MAX_TOOL_ROUNDS: usize = 3;
 /// How long a confirmation prompt waits before counting as "no".
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Answers being written right now (background agents don't count).
+static ANSWERING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn answering() -> bool {
+    ANSWERING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
 /// Drop the cancellation token when the request ends, however it ends.
 struct RequestGuard<'a> {
     state: &'a AppState,
@@ -85,6 +92,7 @@ struct RequestGuard<'a> {
 
 impl Drop for RequestGuard<'_> {
     fn drop(&mut self) {
+        ANSWERING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         self.state
             .requests
             .lock()
@@ -120,6 +128,7 @@ pub async fn ask(
         .lock()
         .expect("requests")
         .insert(request.request_id.clone(), cancel.clone());
+    ANSWERING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let _guard = RequestGuard {
         state: &state,
         id: request.request_id.clone(),

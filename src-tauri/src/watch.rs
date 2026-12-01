@@ -6,7 +6,7 @@
 
 use crate::state::AppState;
 use crate::windows::{self, NotchMode};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -26,6 +26,20 @@ fn notch_handle(app: &AppHandle) -> Option<isize> {
         let _ = app;
         None
     }
+}
+
+/// Whether an app is fullscreen on the bar's monitor (as of the last check).
+static FULLSCREEN_HERE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the open bar should get out of the way: a game always wins; any
+/// other app going fullscreen does too, unless an answer is still coming.
+pub fn should_close_bar(
+    open: bool,
+    game_took_over: bool,
+    went_fullscreen: bool,
+    answering: bool,
+) -> bool {
+    open && (game_took_over || (went_fullscreen && !answering))
 }
 
 /// Re-evaluate what's in front and show or hide the notch accordingly.
@@ -52,16 +66,24 @@ pub fn evaluate(app: &AppHandle) {
         changed
     };
     let prev = std::mem::replace(&mut *state.cover.lock().expect("cover"), cover);
-    if changed {
+    // Only the moment an app goes fullscreen on the bar's monitor counts, so
+    // a bar opened again over it afterwards stays.
+    let full_here = facts.fullscreen && facts.same_monitor;
+    let was_full_here = FULLSCREEN_HERE.swap(full_here, Ordering::SeqCst);
+    let went_fullscreen = full_here && !was_full_here;
+    if changed || went_fullscreen {
         // Decide on the main thread, where the bar opens and closes, so the
         // mode can't change between reading it and showing/hiding the window.
         let a = app.clone();
+        let game_took_over = changed && hidden && game;
         let _ = app.run_on_main_thread(move || {
             let open = a.state::<AppState>().island.lock().expect("island").mode == NotchMode::Open;
-            if hidden && open && game {
-                // A game took the foreground while the bar was open: get out of the way.
-                windows::close_bar(&a);
-            } else if !open {
+            let answering = crate::commands::ask::answering();
+            if should_close_bar(open, game_took_over, went_fullscreen, answering) {
+                // A game or fullscreen app took over while the bar was open:
+                // get out of the way. Focus stays with that app.
+                windows::fold_bar(&a, false);
+            } else if !open && changed {
                 windows::set_island_visible(&a, windows::sliver_wanted(&a));
             }
         });
@@ -98,4 +120,22 @@ pub fn spawn(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_close_bar;
+
+    #[test]
+    fn fullscreen_closes_the_bar_unless_an_answer_is_coming() {
+        // Any app going fullscreen closes the open bar...
+        assert!(should_close_bar(true, false, true, false));
+        // ...but not while an answer streams in.
+        assert!(!should_close_bar(true, false, true, true));
+        // A game always does.
+        assert!(should_close_bar(true, true, false, true));
+        // Nothing to close.
+        assert!(!should_close_bar(false, true, true, false));
+        assert!(!should_close_bar(true, false, false, false));
+    }
 }

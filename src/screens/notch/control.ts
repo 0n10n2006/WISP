@@ -80,6 +80,14 @@ export function blurCloseAllowed(): boolean {
   return !blurCloseSuspended;
 }
 
+/**
+ * Whether the mouse leaving may fold the bar: only when it's idle (nothing
+ * typed, no conversation or answer shown). Otherwise only losing focus does.
+ */
+export function idleForLeave(query: string, messages: number): boolean {
+  return !query.trim() && messages === 0;
+}
+
 export function openBar(): void {
   if (useNotch.getState().mode !== "open") void changeMode("open", lastHeight());
   host().prewarm();
@@ -90,7 +98,8 @@ export function closeBar(): void {
   // Fold back locally too: the host only reports a layout change when its own
   // mode changed, so the UI must never wait on it to leave "open".
   useNotch.getState().setMode("sliver");
+  // Dismissed (Esc, mouse away): focus goes back to the app the user came from.
   void host()
-    .hideIsland()
+    .hideIsland(true)
     .catch((e: unknown) => host().reportError(`hide_island failed: ${toWispError(e).message}`));
 }
