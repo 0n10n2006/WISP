@@ -1,4 +1,20 @@
-// Small inline icon set (stroke icons, 20px grid). No emoji, no icon font.
+// Small inline icon set: Segoe Fluent Icons on Windows 11 with 20px SVG fallback.
+import { FLUENT_GLYPHS } from "./fluentGlyphs";
+
+let fluentFontAvailable: boolean | null = null;
+
+function isFluentFontAvailable(): boolean {
+  if (fluentFontAvailable !== null) return fluentFontAvailable;
+  try {
+    fluentFontAvailable =
+      typeof document !== "undefined" &&
+      typeof document.fonts?.check === "function" &&
+      document.fonts.check('16px "Segoe Fluent Icons"');
+  } catch {
+    fluentFontAvailable = false;
+  }
+  return fluentFontAvailable;
+}
 
 export type IconName =
   | "send"
@@ -174,6 +190,33 @@ export function Icon({
   size?: number;
   title?: string;
 }) {
+  const glyph = FLUENT_GLYPHS[name];
+  if (glyph && isFluentFontAvailable()) {
+    return (
+      <span
+        className="icon"
+        style={{
+          fontFamily: '"Segoe Fluent Icons", "Segoe MDL2 Assets"',
+          fontSize: size,
+          width: size,
+          height: size,
+          lineHeight: 1,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontStyle: "normal",
+          fontWeight: "normal",
+          userSelect: "none",
+        }}
+        aria-hidden={title ? undefined : true}
+        role={title ? "img" : undefined}
+        aria-label={title}
+        title={title}
+      >
+        {glyph}
+      </span>
+    );
+  }
   return (
     <svg
       className="icon"
