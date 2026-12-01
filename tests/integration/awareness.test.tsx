@@ -74,7 +74,7 @@ describe("customisation", () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Notch & personality" }));
+    await user.click(await screen.findByRole("tab", { name: "General" }));
     await user.click(screen.getByRole("radio", { name: "Right" }));
     await user.click(screen.getByRole("checkbox", { name: "Wallpaper" }));
     await user.click(screen.getByRole("button", { name: "Move Power earlier" }));
@@ -92,7 +92,7 @@ describe("customisation", () => {
       ]);
     });
 
-    await user.click(screen.getByRole("tab", { name: "Games & focus" }));
+    await user.click(screen.getByRole("tab", { name: "General" }));
     expect(await screen.findByText(/showing: nothing in front/i)).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /app to add/i }), "C:\\Tools\\OBS64.exe");
     await user.click(screen.getByRole("button", { name: "Add" }));

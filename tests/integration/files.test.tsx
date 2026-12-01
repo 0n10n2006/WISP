@@ -103,7 +103,7 @@ describe("Search settings", () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Search" }));
+    await user.click(await screen.findByRole("tab", { name: "Search & actions" }));
     expect(await screen.findByText(/8 items · updated 2 min ago/)).toBeInTheDocument();
     const folders = screen.getByRole("list", { name: "Indexed folders" });
     expect(within(folders).getByText("Downloads")).toBeInTheDocument();

@@ -99,7 +99,7 @@ describe("reminders", () => {
     const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "settings" });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Reminders" }));
+    await user.click(await screen.findByRole("tab", { name: "Reminders & memory" }));
     await user.type(screen.getByLabelText("Title"), "Water the plants");
     await user.click(screen.getByRole("button", { name: /add reminder/i }));
     const list = await screen.findByRole("list", { name: "Reminders" });
@@ -126,7 +126,7 @@ describe("reminders", () => {
     await setupMockHost({ withKey: true, onboarded: true, windowKind: "settings" });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Reminders" }));
+    await user.click(await screen.findByRole("tab", { name: "Reminders & memory" }));
     await user.type(screen.getByLabelText("Title"), "Too late");
     const when = screen.getByLabelText("When");
     await user.clear(when);
@@ -214,7 +214,7 @@ describe("memory & actions settings", () => {
     const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "settings" });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Memory" }));
+    await user.click(await screen.findByRole("tab", { name: "Reminders & memory" }));
     await user.type(screen.getByLabelText("New memory"), "I live in Leeds");
     await user.click(screen.getByRole("button", { name: "Add" }));
     const list = await screen.findByRole("list", { name: "Memories" });
@@ -235,7 +235,7 @@ describe("memory & actions settings", () => {
     await setupMockHost({ withKey: true, onboarded: true, windowKind: "settings" });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(await screen.findByRole("tab", { name: "Search & actions" }));
     await user.type(screen.getByLabelText(/name wisp should use/i), "terminal");
     await user.type(screen.getByLabelText(/program or shortcut/i), "cmd.exe");
     await user.click(screen.getByRole("button", { name: "Add app" }));

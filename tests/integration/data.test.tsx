@@ -12,7 +12,7 @@ describe("history & data", () => {
     await act(() => useConversation.getState().ask("again /quota"));
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "History" }));
+    await user.click(await screen.findByRole("tab", { name: "Privacy & data" }));
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByText("Answered")).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe("history & data", () => {
     await act(() => useConversation.getState().ask("secret prompt words"));
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Data" }));
+    await user.click(await screen.findByRole("tab", { name: "Privacy & data" }));
     await user.click(screen.getByRole("button", { name: /preview diagnostics/i }));
     const pre = await screen.findByLabelText(/diagnostics preview/i);
     expect(pre.textContent).toContain('"hasApiKey": true');
@@ -65,7 +65,7 @@ describe("history & data", () => {
     await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Data" }));
+    await user.click(await screen.findByRole("tab", { name: "Privacy & data" }));
     await user.click(screen.getByRole("button", { name: /delete everything/i }));
     const dialog = screen.getByRole("alertdialog");
     expect(dialog).toHaveTextContent(/can't be undone/i);
