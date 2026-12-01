@@ -39,6 +39,8 @@ export function shortcutLabel(accel: string): string {
 const MAX_BAR_HEIGHT = 620;
 /** Room below the bar for its shadow (must match `.notch-mode-open` padding). */
 const SHADOW_ROOM = 26;
+/** Let surface motion settle before asking Windows for a new rectangle. */
+const RESIZE_SETTLE_MS = 120;
 
 function settingsTabFor(code: string): string {
   if (code === "permission_denied") return "privacy";
@@ -310,13 +312,15 @@ export default function Bar() {
 
   // Size the window to the content so the bar never covers more than it
   // shows. Heights are reported only once they have been stable for two
-  // frames, snapped to 4 px, so opening causes at most one resize.
+  // frames, snapped to 4 px, and then only after a trailing pause, so the
+  // window never resizes while the surface is still moving.
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     // The window already opened at the remembered height.
     let last = lastHeight() ?? 0;
     let frame = 0;
+    let settle: ReturnType<typeof setTimeout> | null = null;
     let candidate = 0;
     let stableFrames = 0;
     const report = (h: number) => {
@@ -326,7 +330,9 @@ export default function Bar() {
       void host().setIslandMode("open", h);
     };
     const measure = () => {
-      const raw = Math.min(Math.ceil(el.getBoundingClientRect().height), MAX_BAR_HEIGHT);
+      // Layout height, not the bounding box: an opening scale animation
+      // must never feed a half-grown height to the window.
+      const raw = Math.min(el.offsetHeight, MAX_BAR_HEIGHT);
       const h = Math.ceil((raw + SHADOW_ROOM) / 4) * 4;
       if (h !== candidate) {
         candidate = h;
@@ -334,7 +340,8 @@ export default function Bar() {
       } else stableFrames += 1;
       if (stableFrames >= 1) {
         frame = 0;
-        report(h);
+        if (settle) clearTimeout(settle);
+        settle = setTimeout(() => report(h), RESIZE_SETTLE_MS);
       } else frame = requestAnimationFrame(measure);
     };
     const schedule = () => {
@@ -346,6 +353,7 @@ export default function Bar() {
     return () => {
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
+      if (settle) clearTimeout(settle);
     };
   }, []);
 

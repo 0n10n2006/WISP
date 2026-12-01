@@ -39,7 +39,8 @@ describe("notch modes", () => {
       timeout: 6000,
     });
     act(() => (window as unknown as { wispMock: { blur(): void } }).wispMock.blur());
-    expect(hide).toHaveBeenCalled();
+    // The bar plays its fold motion first, then the window shrinks.
+    await waitFor(() => expect(hide).toHaveBeenCalled());
   });
 });
 

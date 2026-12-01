@@ -16,7 +16,14 @@ import { toast } from "../../state/toast";
 import { MIN_HOLD_MS, useVoice } from "../../state/voice";
 import { preloadDashboard } from "../dashboard/load";
 import { busy } from "./busy";
-import { blurCloseAllowed, changeMode, closeBar as close, openBar as open } from "./control";
+import {
+  blurCloseAllowed,
+  cancelFold,
+  changeMode,
+  closeBar as close,
+  foldThen,
+  openBar as open,
+} from "./control";
 import { Peek } from "./Peek";
 
 /** The open bar is a separate chunk, fetched while idle so opening is instant. */
@@ -25,6 +32,17 @@ const Bar = lazyWithPreload(() => import("./Bar"));
 /** How long the peek waits after the pointer leaves before folding away
  * (just enough to forgive brushing past the edge). */
 export const FOLD_DELAY_MS = 120;
+/** Over a maximised app the pointer must rest this long before peeking. */
+export const MAXIMISED_PEEK_DELAY_MS = 250;
+
+/** A maximised app gets a deliberate hover so a pointer crossing its tabs
+ * cannot accidentally expose the island. */
+export function peekDelay(compact: boolean): number {
+  return compact ? MAXIMISED_PEEK_DELAY_MS : 0;
+}
+
+/** Whether the host placed the compact sliver (an app is maximised). */
+let compact = false;
 
 function Idle() {
   const mode = useNotch((n) => n.mode);
@@ -33,15 +51,27 @@ function Idle() {
   const sticky = useVoice((v) => v.listening);
   const sliverStyle = useSettings((s) => s.snapshot?.settings.sliverStyle ?? "glow");
   const ball = useSettings((s) => s.snapshot?.settings.notchStyle === "ball");
+  // A reminder that came due strengthens the line until it's seen.
+  const attention = useDueReminders((r) => r.due.length > 0);
 
   const peek = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    if (useNotch.getState().mode === "sliver") void changeMode("peek");
+    cancelFold();
+    const show = () => {
+      leaveTimer.current = null;
+      if (useNotch.getState().mode === "sliver") void changeMode("peek");
+    };
+    const delay = peekDelay(compact);
+    if (delay) leaveTimer.current = setTimeout(show, delay);
+    else show();
   }, []);
   const unpeek = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
     leaveTimer.current = setTimeout(() => {
-      if (useNotch.getState().mode === "peek" && !sticky) void changeMode("sliver");
+      if (useNotch.getState().mode === "peek" && !sticky)
+        foldThen(() => {
+          if (useNotch.getState().mode === "peek") void changeMode("sliver");
+        });
     }, FOLD_DELAY_MS);
   }, [sticky]);
   useEffect(() => () => void (leaveTimer.current && clearTimeout(leaveTimer.current)), []);
@@ -50,6 +80,7 @@ function Idle() {
     <button
       className={`notch-idle notch-${mode}`}
       data-state={state}
+      data-attention={attention || undefined}
       data-style={ball ? "ball" : sliverStyle}
       onPointerEnter={peek}
       onPointerLeave={unpeek}
@@ -86,7 +117,10 @@ function showReminder() {
   if (reminderTimer) clearTimeout(reminderTimer);
   reminderTimer = setTimeout(() => {
     const hovered = document.querySelector(".notch-idle:hover") !== null;
-    if (useNotch.getState().mode === "peek" && !hovered) void changeMode("sliver");
+    if (useNotch.getState().mode === "peek" && !hovered)
+      foldThen(() => {
+        if (useNotch.getState().mode === "peek") void changeMode("sliver");
+      });
   }, REMINDER_PEEK_MS);
 }
 
@@ -104,7 +138,7 @@ function SliverGlow() {
   return (
     <span className="sliver" aria-hidden>
       {progress !== null && (
-        <span className="sliver-progress" style={{ width: `${progress * 100}%` }} />
+        <span className="sliver-progress" style={{ "--sliver-progress": progress } as React.CSSProperties} />
       )}
     </span>
   );
@@ -166,8 +200,12 @@ export function Notch() {
     const h = host();
     const setMode = useNotch.getState().setMode;
     const offs = [
-      h.onIslandLayout((l) => setMode(l.mode)),
+      h.onIslandLayout((l) => {
+        compact = l.compact ?? false;
+        setMode(l.mode);
+      }),
       h.onFocusPrompt(() => {
+        cancelFold();
         setMode("open");
         h.prewarm();
       }),

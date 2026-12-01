@@ -34,7 +34,7 @@ export default function StatsTab() {
           <div className="cores" aria-label="Per-core usage">
             {s.cores.map((c, i) => (
               <span key={i} className="core" title={`Core ${i + 1}: ${Math.round(c)}%`}>
-                <span style={{ height: `${Math.max(4, c)}%` }} />
+                <span style={{ "--core-value": Math.max(4, c) / 100 } as React.CSSProperties} />
               </span>
             ))}
           </div>

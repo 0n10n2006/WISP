@@ -71,6 +71,11 @@ pub fn evaluate(app: &AppHandle) {
     let full_here = facts.fullscreen && facts.same_monitor;
     let was_full_here = FULLSCREEN_HERE.swap(full_here, Ordering::SeqCst);
     let went_fullscreen = full_here && !was_full_here;
+    // A maximised app under the notch gets the thin compact sliver. Skip when
+    // Wisp itself is in front (no class): that says nothing about the app.
+    if !facts.class.is_empty() {
+        windows::set_compact(app, facts.maximised && facts.same_monitor);
+    }
     if changed || went_fullscreen {
         // Decide on the main thread, where the bar opens and closes, so the
         // mode can't change between reading it and showing/hiding the window.

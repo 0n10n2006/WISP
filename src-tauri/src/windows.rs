@@ -18,6 +18,9 @@ pub const SETTINGS: &str = "settings";
 
 /// Logical sizes per mode (open height is chosen by the UI).
 pub const SLIVER: (f64, f64) = (180.0, 10.0);
+/// Over a maximised app: exactly the visible line (`.sliver` in
+/// notch-surface.css), so no transparent padding sits over browser tabs.
+pub const COMPACT_SLIVER: (f64, f64) = (116.0, 3.0);
 /// The resting floating ball: the ball plus room for its glow.
 pub const BALL: (f64, f64) = (56.0, 56.0);
 /// Gap between the ball (and what grows from it) and the screen's edges.
@@ -44,6 +47,9 @@ pub struct IslandLayout {
     pub expanded: bool,
     /// Logical height of the open bar.
     pub height: f64,
+    /// An app is maximised on the island's monitor: the sliver is the thin
+    /// compact one and the peek waits for the pointer to rest.
+    pub compact: bool,
 }
 
 pub fn island(app: &AppHandle) -> Option<WebviewWindow> {
@@ -177,6 +183,42 @@ pub fn resolve_request(current: NotchMode, requested: NotchMode) -> NotchMode {
     }
 }
 
+/// Logical window size for each island state. Keeping this pure makes the
+/// compact-sliver rule easy to test without a Windows window handle.
+pub fn size_for_mode(
+    mode: NotchMode,
+    ball: bool,
+    maximised: bool,
+    open_height: f64,
+) -> (f64, f64) {
+    match mode {
+        NotchMode::Sliver if ball => BALL,
+        NotchMode::Sliver if maximised => COMPACT_SLIVER,
+        NotchMode::Sliver => SLIVER,
+        NotchMode::Peek => PEEK,
+        NotchMode::Open => (OPEN_WIDTH, open_height.max(OPEN_MIN_HEIGHT)),
+    }
+}
+
+/// Whether an app is maximised on the island's monitor (kept by the
+/// foreground watcher, see `watch.rs`).
+static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The watcher saw a maximised app come or go: re-place the idle sliver.
+pub fn set_compact(app: &AppHandle, on: bool) {
+    use std::sync::atomic::Ordering;
+    if COMPACT.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let mode = a.state::<AppState>().island.lock().expect("island").mode;
+        if mode == NotchMode::Sliver {
+            reapply_layout(&a);
+        }
+    });
+}
+
 /// Switch the island's mode. `height` (logical) is used for the open bar.
 pub fn set_mode(app: &AppHandle, mode: NotchMode, height: Option<f64>) -> IslandLayout {
     set_mode_at(app, mode, height, None)
@@ -199,21 +241,16 @@ fn set_mode_at(
     let mut layout = before;
     layout.mode = mode;
     layout.expanded = mode == NotchMode::Open;
+    layout.compact = COMPACT.load(std::sync::atomic::Ordering::SeqCst);
     let anchor = Anchor::from_settings(&settings);
-    let logical = match mode {
-        NotchMode::Sliver if matches!(anchor, Anchor::Corner(_)) => BALL,
-        NotchMode::Sliver => SLIVER,
-        NotchMode::Peek => PEEK,
-        NotchMode::Open => {
-            if let Some(h) = height.filter(|h| h.is_finite()) {
-                layout.height = h.max(OPEN_MIN_HEIGHT);
-            }
-            if layout.height < OPEN_MIN_HEIGHT {
-                layout.height = OPEN_MIN_HEIGHT;
-            }
-            (OPEN_WIDTH, layout.height)
+    if mode == NotchMode::Open {
+        if let Some(h) = height.filter(|h| h.is_finite()) {
+            layout.height = h;
         }
-    };
+        layout.height = layout.height.max(OPEN_MIN_HEIGHT);
+    }
+    let ball = matches!(anchor, Anchor::Corner(_));
+    let logical = size_for_mode(mode, ball, layout.compact, layout.height);
     // Never hold a lock across a window call: off the main thread those calls
     // wait for the main thread, which may itself be waiting for the lock.
     let staying_open = mode == NotchMode::Open && before.mode == NotchMode::Open;
@@ -253,7 +290,10 @@ fn set_mode_at(
         }
     }
     *state.island.lock().expect("island") = layout;
-    if layout.mode != before.mode || (layout.height - before.height).abs() > 0.5 {
+    if layout.mode != before.mode
+        || layout.compact != before.compact
+        || (layout.height - before.height).abs() > 0.5
+    {
         let _ = app.emit_to(ISLAND, "wisp://layout", layout);
     }
     layout
@@ -450,6 +490,22 @@ mod tests {
         assert_eq!(resolve_request(Open, Peek), Open);
         assert_eq!(resolve_request(Open, Sliver), Sliver);
         assert_eq!(resolve_request(Peek, Open), Open);
+    }
+
+    #[test]
+    fn mode_sizes_hug_the_visible_shape() {
+        assert_eq!(size_for_mode(NotchMode::Sliver, false, false, 0.0), SLIVER);
+        assert_eq!(size_for_mode(NotchMode::Sliver, false, true, 0.0), COMPACT_SLIVER);
+        // The compact sliver is only the visible line (116×3 in CSS).
+        assert_eq!(COMPACT_SLIVER, (116.0, 3.0));
+        // A peek over a maximised app is a normal peek.
+        assert_eq!(size_for_mode(NotchMode::Peek, false, true, 0.0), PEEK);
+        assert_eq!(size_for_mode(NotchMode::Sliver, true, true, 0.0), BALL);
+        assert_eq!(size_for_mode(NotchMode::Peek, false, false, 0.0), PEEK);
+        assert_eq!(
+            size_for_mode(NotchMode::Open, false, false, 20.0),
+            (OPEN_WIDTH, OPEN_MIN_HEIGHT)
+        );
     }
 
     #[test]

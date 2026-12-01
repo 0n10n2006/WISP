@@ -146,7 +146,9 @@ select.input {
   height: 100%;
   border-radius: 3px;
   background: linear-gradient(90deg, var(--color-accent), var(--color-accent-2));
-  transition: width 400ms var(--ease);
+  transform: scaleX(var(--meter-value, 1));
+  transform-origin: left;
+  transition: transform 400ms var(--ease);
 }
 .meter-hot > span {
   background: var(--color-warning);
@@ -441,9 +443,12 @@ select.input {
 .core span {
   display: block;
   width: 100%;
+  height: 100%;
   border-radius: 2px;
   background: var(--color-accent);
-  transition: height 400ms var(--ease);
+  transform: scaleY(var(--core-value, 1));
+  transform-origin: bottom;
+  transition: transform 400ms var(--ease);
 }
 .disk {
   margin-top: 6px;

@@ -272,6 +272,8 @@ export interface IslandLayout {
   mode: NotchMode;
   expanded: boolean;
   height: number;
+  /** An app is maximised on the notch's monitor: thin sliver, slower peek. */
+  compact?: boolean;
 }
 
 export const DEFAULT_SHORTCUTS: Shortcuts = {

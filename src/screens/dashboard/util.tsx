@@ -105,7 +105,7 @@ export function Meter({ value, label }: { value: number; label: string }) {
       aria-valuemax={100}
       aria-valuenow={Math.round(v)}
     >
-      <span style={{ width: `${v}%` }} />
+      <span style={{ "--meter-value": v / 100 } as React.CSSProperties} />
     </div>
   );
 }
