@@ -287,6 +287,26 @@ carousel: click one to set it, or use Next and Shuffle (also on the control cent
 **Later:** "open Chrome in 20 seconds", "switch to Spotify in 5 minutes", "turn on night light in an hour":
 it runs then (anything more than an hour away asks first). Waiting actions show on the Today tab with a cancel button.
 
+## Lyrics visualizer
+
+Synced lyrics for whatever is playing, drawn over your desktop in the Constellation style of
+[Stanza](https://github.com/Rayhanson-Git/stanza): the words light up as they're sung. Clicks go straight through
+it, and it steps aside for fullscreen apps and games.
+
+- **Open and close:** Controls → Now playing → **Show lyrics visualizer**, the tray menu's **Lyrics visualizer**,
+  or type `lyrics` / `close lyrics` in the bar.
+- **Follows Wisp's now playing:** the track, pause and resume, seeking and the next song. It shows nothing when
+  the player doesn't report a position (some browser tabs) or no lyrics are found, and puts the lyrics away 5 s after
+  playback stops.
+- **Your data:** while it's open, the title and artist of the playing song are looked up at music.163.com (NetEase)
+  and lrclib.net, as Stanza does. Found lyrics are cached in `%LOCALAPPDATA%\Temp\Stanza\Lyrics`. Nothing is
+  looked up while it's closed.
+- **Install:** it's a separate program, the Stanza overlay for Windows (`stanza-windows`, built with its
+  `package.ps1`). Put the package folder at `visualizer\` next to `wisp.exe`, or point `WISP_VISUALIZER_EXE` at its
+  `stanza-overlay.exe`. Without it, opening the visualizer says it isn't installed; nothing else changes.
+- It runs as Wisp's child process only while open, and closes with Wisp (also if Wisp crashes).
+  Its log is `visualizer.log` in Wisp's log folder.
+
 ## Free models and routing
 
 Google's free tier gives its best Flash models only a few requests a day. Wisp makes the most of it by
@@ -350,6 +370,9 @@ as your key has them and retired ones are dropped by themselves. You can still p
 - Wi-Fi/Bluetooth toggles need Windows' radio access; some managed PCs block them.
 - Insert uses the clipboard. If your clipboard held an image, it isn't restored after inserting.
 - The clipboard history records text and links only.
+- The lyrics visualizer covers the primary monitor only, follows the player Windows shows as current (when two
+  apps play, it follows Windows' choice), isn't bundled with the installer yet, and is configured with
+  `WISP_VISUALIZER_EXE` or a `visualizer\` folder rather than a setting.
 
 ## Development
 

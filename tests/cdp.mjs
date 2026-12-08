@@ -1,9 +1,10 @@
 // Drives Wisp's own page through the WebView2 DevTools protocol, for tests/visualizer_e2e.py: it clicks the notch
 // and types into the command bar inside that page only, so no keystroke or click ever reaches another window.
 // The test starts Wisp with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port> (localhost only).
-//   node tests/cdp.mjs <port> bar <text>     opens the bar if needed, types <text>, presses Enter in the page
+//   node tests/cdp.mjs <port> bar <expect> <text>   opens the bar if needed, types <text>, and presses Enter only if
+//                                                  the top result matches the regex <expect> (else exits non-zero)
+//   node tests/cdp.mjs <port> invoke <command>      calls a Wisp command (e.g. quit_app) from its page
 const [port, action, ...rest] = process.argv.slice(2);
-const text = rest.join(" ");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function islandPage() {
@@ -45,7 +46,12 @@ const evaluate = async (expression) =>
   (await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
 await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 
+// Only Wisp's own page: a browser tab on the same dev URL would have no Tauri bridge.
+if (!(await evaluate(`!!window.__TAURI_INTERNALS__`))) throw new Error("the page on this port is not Wisp's");
+
 if (action === "bar") {
+  const [expect, ...words] = rest;
+  const text = words.join(" ");
   const input = `document.querySelector('[role="combobox"]')`;
   if (!(await evaluate(`!!${input}`))) {
     await evaluate(`document.querySelector('[aria-label^="Open Wisp" i]')?.click()`);
@@ -54,11 +60,19 @@ if (action === "bar") {
   if (!(await evaluate(`!!${input}`))) throw new Error("the command bar did not open");
   await evaluate(`(${input}).focus(), (${input}).select(), true`);
   await cdp.send("Input.insertText", { text }); // replaces the selection, like typing over it
-  await sleep(900); // results settle
-  const top = await evaluate(`document.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? ""`);
+  let top = "";
+  for (let i = 0; i < 30 && !new RegExp(expect, "i").test(top); i++) {
+    await sleep(100); // results settle
+    top = await evaluate(`document.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? ""`);
+  }
+  if (!new RegExp(expect, "i").test(top)) throw new Error(`top result is "${top.slice(0, 80)}", not /${expect}/: Enter not pressed`);
   for (const type of ["keyDown", "keyUp"])
     await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
   console.log(JSON.stringify({ typed: text, ran: top.slice(0, 60) }));
+} else if (action === "invoke") {
+  // Not awaited: quit_app ends the page before it could answer.
+  await evaluate(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(rest[0])}), true`);
+  console.log(JSON.stringify({ invoked: rest[0] }));
 } else {
   throw new Error(`unknown action ${action}`);
 }

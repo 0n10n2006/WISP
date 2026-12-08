@@ -475,6 +475,11 @@ mod tests {
             timeline_position(0, 200 * S, 30 * S, 1_000 * S, 1_002 * S, true, 2.0).1,
             Some(34.0)
         );
+        // A report stamped after "now" (clocks out of step) is taken as is.
+        assert_eq!(
+            timeline_position(0, 200 * S, 30 * S, 1_002 * S, 1_000 * S, true, 1.0).1,
+            Some(30.0)
+        );
     }
 
     #[test]
