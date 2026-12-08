@@ -151,6 +151,38 @@ describe("dashboard tabs", () => {
     expect(set).toHaveBeenCalledWith({ setting: "powerMode", value: "performance" });
   });
 
+  it("opens and closes the lyrics visualizer from Now playing, and follows it closing by itself", async () => {
+    const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "island" });
+    const set = vi.spyOn(h, "setVisualizer");
+    const user = await openBar();
+    await user.click(await screen.findByRole("tab", { name: "Controls" }));
+    const show = await screen.findByRole("button", { name: /show lyrics visualizer/i });
+    expect(show).toHaveAttribute("aria-pressed", "false");
+    await user.click(show);
+    expect(set).toHaveBeenCalledWith(true);
+    const close = await screen.findByRole("button", { name: /close lyrics visualizer/i });
+    expect(close).toHaveAttribute("aria-pressed", "true");
+    // Closed elsewhere (the tray, or the overlay ending): the button follows.
+    await act(async () => {
+      await h.setVisualizer(false);
+    });
+    expect(
+      await screen.findByRole("button", { name: /show lyrics visualizer/i }),
+    ).toBeInTheDocument();
+    // Not installed: the error is shown and the button stays off.
+    set.mockRejectedValueOnce({
+      code: "unsupported",
+      message: "The lyrics visualizer isn't installed.",
+      retryable: false,
+    });
+    await user.click(screen.getByRole("button", { name: /show lyrics visualizer/i }));
+    expect(await screen.findByText(/isn't installed/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /show lyrics visualizer/i })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   it("flips through wallpaper folders", async () => {
     const h = await setupMockHost({ withKey: true, onboarded: true, windowKind: "island" });
     const setWall = vi.spyOn(h, "wallpaperSet");

@@ -426,10 +426,12 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
     folders.flatMap((f) => [1, 2, 3, 4, 5, 6].map((n) => `${f}\\wallpaper-${n}.jpg`));
   let currentWall: string | null = null;
   const modelUse: ModelUsage[] = [];
+  let visualizerOpen = false;
   const listeners = {
     settings: new Set<(s: SettingsSnapshot) => void>(),
     layout: new Set<(l: IslandLayout) => void>(),
     tab: new Set<(t: string) => void>(),
+    visualizer: new Set<(open: boolean) => void>(),
     focus: new Set<() => void>(),
     shortcut: new Set<(a: ShortcutAction) => void>(),
     data: new Set<(scope: string) => void>(),
@@ -1273,6 +1275,13 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
           nowPlaying: { ...controls.nowPlaying, playing: !controls.nowPlaying.playing },
         };
     },
+    visualizerOpen: async () => visualizerOpen,
+    setVisualizer: async (open) => {
+      visualizerOpen = open;
+      listeners.visualizer.forEach((cb) => cb(open));
+      return open;
+    },
+    onVisualizer: (cb) => on(listeners.visualizer, cb),
     setRadio: async (kind, on) => {
       controls = {
         ...controls,

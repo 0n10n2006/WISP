@@ -49,6 +49,21 @@ describe("parseCommand", () => {
     expect(one("tuck")).toEqual({ type: "tuck" });
   });
 
+  it("opens and closes the lyrics visualizer", () => {
+    for (const q of [
+      "lyrics",
+      "show lyrics",
+      "open the visualizer",
+      "lyrics visualiser",
+      "Start Constellation",
+    ])
+      expect(one(q)).toEqual({ type: "visualizer", open: true });
+    for (const q of ["close lyrics", "hide the lyrics visualizer", "stop visualizer"])
+      expect(one(q)).toEqual({ type: "visualizer", open: false });
+    // Ordinary questions about lyrics still go to the model.
+    expect(one("lyrics of bohemian rhapsody")).toBeUndefined();
+  });
+
   it("parses reminders and agents", () => {
     expect(one("remind me to stretch in 20 min")).toEqual({
       type: "remind",

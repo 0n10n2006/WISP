@@ -30,6 +30,7 @@ mod stats;
 mod system_controls;
 mod system_theme;
 mod tray;
+mod visualizer;
 mod voicetyping;
 mod wallpaper;
 mod watch;
@@ -337,6 +338,8 @@ pub fn run() {
             commands::dashboard::set_volume,
             commands::dashboard::set_muted,
             commands::dashboard::media_command,
+            commands::dashboard::visualizer_state,
+            commands::dashboard::set_visualizer,
             commands::dashboard::set_radio,
             commands::dashboard::set_dark_mode,
             commands::dashboard::stats_snapshot,
@@ -370,6 +373,9 @@ pub fn run() {
         // Quitting from the tray and Windows shutting down both end here.
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // The visualizer would quit by itself once Wisp's end closes
+                // its stdin; closing it here also waits for it to be gone.
+                visualizer::stop();
                 if app
                     .try_state::<AppState>()
                     .is_some_and(|s| s.settings().clear_history_on_exit)

@@ -62,6 +62,11 @@ export async function runCommand(cmd: Command): Promise<void> {
       return guarded(() => h.setMuted(cmd.muted), cmd.muted ? "Muted" : "Unmuted");
     case "media":
       return guarded(() => h.mediaCommand(cmd.command));
+    case "visualizer":
+      return guarded(
+        () => h.setVisualizer(cmd.open),
+        cmd.open ? "Lyrics visualizer on" : "Lyrics visualizer off",
+      );
     case "darkMode":
       return guarded(() => h.setDarkMode(cmd.dark), cmd.dark ? "Dark mode on" : "Light mode on");
     case "winSetting":

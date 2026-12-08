@@ -85,6 +85,44 @@ async function attempt(fn: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
+/** Opens and closes the lyrics visualizer, and follows it when it closes by itself. */
+function VisualizerButton() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void host()
+      .visualizerOpen()
+      .then((o) => live && setOpen(o))
+      .catch(() => {});
+    const off = host().onVisualizer((o) => setOpen(o));
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  const toggle = async () => {
+    setBusy(true);
+    await attempt(async () => setOpen(await host().setVisualizer(!open)));
+    setBusy(false);
+  };
+  return (
+    <div className="visualizer-row">
+      <button
+        className={open ? "btn btn-small btn-primary" : "btn btn-small"}
+        aria-pressed={open}
+        disabled={busy}
+        onClick={() => void toggle()}
+      >
+        {open ? "Close lyrics visualizer" : "Show lyrics visualizer"}
+      </button>
+      <span className="muted">
+        Synced lyrics over your desktop. Looks them up by title and artist (NetEase, LRCLIB).
+      </span>
+    </div>
+  );
+}
+
 /** One square, one-tap button: icon, name and its state. */
 function Tile({
   icon,
@@ -456,6 +494,7 @@ export default function ControlsTab() {
         ) : (
           <p className="muted">Nothing playing.</p>
         )}
+        <VisualizerButton />
       </Card>
 
       {ws?.supported && (

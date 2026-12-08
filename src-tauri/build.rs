@@ -96,6 +96,8 @@ const COMMANDS: &[&str] = &[
     "set_volume",
     "set_muted",
     "media_command",
+    "visualizer_state",
+    "set_visualizer",
     "set_radio",
     "set_dark_mode",
     "stats_snapshot",

@@ -93,6 +93,8 @@
     "allow-set-volume",
     "allow-set-muted",
     "allow-media-command",
+    "allow-visualizer-state",
+    "allow-set-visualizer",
     "allow-set-radio",
     "allow-set-dark-mode",
     "allow-stats-snapshot",

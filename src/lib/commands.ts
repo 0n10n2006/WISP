@@ -39,6 +39,7 @@ export type Command =
   | { type: "volume"; percent: number }
   | { type: "mute"; muted: boolean }
   | { type: "media"; command: MediaCommand }
+  | { type: "visualizer"; open: boolean }
   | { type: "darkMode"; dark: boolean }
   | { type: "winSetting"; change: WinChange; done: string }
   | { type: "wallpaper"; shuffle: boolean }
@@ -391,6 +392,23 @@ export function parseCommand(input: string): CommandResult[] {
   };
   const md = media[l];
   if (md) add(`media-${md[0]}`, md[1], "Media", { type: "media", command: md[0] });
+
+  if (
+    /^((show|open|start) )?(the )?(lyrics?|lyrics? visuali[sz]er|visuali[sz]er|constellation)$/.test(
+      l,
+    )
+  )
+    add("visualizer-open", "Show the lyrics visualizer", "Media", {
+      type: "visualizer",
+      open: true,
+    });
+  if (
+    /^(close|hide|stop) (the )?(lyrics?|lyrics? visuali[sz]er|visuali[sz]er|constellation)$/.test(l)
+  )
+    add("visualizer-close", "Close the lyrics visualizer", "Media", {
+      type: "visualizer",
+      open: false,
+    });
 
   if (/^(dark mode|dark theme|go dark)$/.test(l))
     add("dark", "Switch Windows to dark mode", "Appearance", { type: "darkMode", dark: true });

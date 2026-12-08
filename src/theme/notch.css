@@ -873,6 +873,13 @@ select.input {
   display: flex;
   gap: 2px;
 }
+.visualizer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: var(--text-sm);
+}
 .tiles {
   grid-column: 1 / -1;
   display: grid;

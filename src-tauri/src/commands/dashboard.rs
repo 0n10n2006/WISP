@@ -53,6 +53,18 @@ pub async fn now_playing() -> Option<system_controls::NowPlaying> {
         .flatten()
 }
 
+/// Whether the lyrics visualizer is open.
+#[tauri::command]
+pub fn visualizer_state() -> bool {
+    crate::visualizer::is_open()
+}
+
+/// Open or close the lyrics visualizer; returns whether it is open.
+#[tauri::command]
+pub async fn set_visualizer(app: AppHandle, open: bool) -> CmdResult<bool> {
+    blocking(move || crate::visualizer::set_open(&app, open)).await
+}
+
 #[tauri::command]
 pub async fn set_volume(percent: u8) -> CmdResult<()> {
     com_worker::run(move || system_controls::set_volume(percent.min(100))).await?

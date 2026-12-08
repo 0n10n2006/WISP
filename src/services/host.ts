@@ -206,6 +206,12 @@ export interface Host {
   setVolume(percent: number): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
   mediaCommand(command: MediaCommand): Promise<void>;
+  /** The lyrics visualizer (Stanza's Constellation lyrics over the desktop, for what's playing). */
+  visualizerOpen(): Promise<boolean>;
+  /** Opens or closes it; resolves to whether it is open. Fails if it isn't installed. */
+  setVisualizer(open: boolean): Promise<boolean>;
+  /** Fires when it opens or closes, including by itself. */
+  onVisualizer(cb: (open: boolean) => void): Unsubscribe;
   setRadio(kind: "wifi" | "bluetooth", on: boolean): Promise<void>;
   setDarkMode(dark: boolean): Promise<void>;
   /** Dashboard: stats, weather, network. */
