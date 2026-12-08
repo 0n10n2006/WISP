@@ -5,7 +5,9 @@ media session (tests/fakeplayer.ps1: no audio, a test title and timeline).
     python -I tests/visualizer_e2e.py <path to stanza-overlay.exe (packaged folder)>
 
 The build uses its own identifier, so the test has its own data folder, WebView profile and single-instance lock and
-never touches your Wisp settings, history or keys (and can run while your Wisp does).
+never touches your Wisp settings or history (and can run while your Wisp does). Shared by name with your Wisp: the API
+keys in Credential Manager (read only if something asks a model; the test never does), and the notification
+registration (HKCU AppUserModelId\app.wisp.desktop, which Wisp rewrites at every start: the test puts it back).
 What it does, through the real user flow inside that Wisp's own page (tests/cdp.mjs, WebView2's DevTools protocol on a
 localhost port that only this test's Wisp has): type "lyrics" + Enter in the command bar to open the visualizer,
 "close lyrics" + Enter to close it; Enter is pressed only if the top result is that command. No keystroke or click is
@@ -14,7 +16,7 @@ seek, track change, in order), closing, the overlay ending by itself, quitting W
 Only processes it started are ended. Lyrics come from NetEase/LRCLIB, or Stanza's cache after the first run.
 Needs: that build, node_modules installed, Node 22+ (built-in WebSocket), ports 1420 and 9333 free. No screenshots.
 """
-import atexit, ctypes, ctypes.wintypes as W, glob, json, os, re, socket, subprocess, sys, time
+import atexit, ctypes, ctypes.wintypes as W, glob, json, os, re, socket, subprocess, sys, time, winreg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.abspath(sys.argv[1])
@@ -33,6 +35,13 @@ def check(name, ok, detail=""):
 def abort(msg):
     print(f"[ABORT] {msg}", flush=True)
     sys.exit(3)
+# Wisp registers its notification icon at every start; the test build would leave it pointing at its own folder.
+TOAST_KEY = r"Software\Classes\AppUserModelId\app.wisp.desktop"
+def read_toast():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, TOAST_KEY) as k: return winreg.QueryValueEx(k, "IconUri")[0]
+    except OSError: return None
+toast_before = read_toast()
 def cleanup():  # only what this test started: its processes' trees and the overlays its Wisp started
     for p in procs:
         if p.poll() is None:
@@ -40,6 +49,9 @@ def cleanup():  # only what this test started: its processes' trees and the over
     alive = {pid for pid, _ in processes("stanza-overlay.exe")}
     for pid in overlays & alive:
         subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    if toast_before is not None and read_toast() != toast_before:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, TOAST_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, "IconUri", 0, winreg.REG_SZ, toast_before)
 atexit.register(cleanup)
 
 def processes(name):
