@@ -12,7 +12,12 @@ async function islandPage() {
     try {
       const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       // The island is index.html without ?window=… (settings and capture windows have a query).
-      const page = pages.find((p) => p.type === "page" && /localhost:1420\/?(index\.html)?$/.test(p.url));
+      // Dev builds load it from Vite, release builds from tauri.localhost.
+      const page = pages.find(
+        (p) =>
+          p.type === "page" &&
+          /^http:\/\/(localhost:1420|tauri\.localhost)\/?(index\.html)?$/.test(p.url),
+      );
       if (page) return page;
     } catch {}
     await sleep(250);
@@ -43,19 +48,23 @@ function connect(url) {
 const page = await islandPage();
 const cdp = await connect(page.webSocketDebuggerUrl);
 const evaluate = async (expression) =>
-  (await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
+  (await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }))
+    .result.value;
 await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 
 // Only Wisp's own page: a browser tab on the same dev URL would have no Tauri bridge.
-if (!(await evaluate(`!!window.__TAURI_INTERNALS__`))) throw new Error("the page on this port is not Wisp's");
+if (!(await evaluate(`!!window.__TAURI_INTERNALS__`)))
+  throw new Error("the page on this port is not Wisp's");
 
 if (action === "bar") {
   const [expect, ...words] = rest;
   const text = words.join(" ");
   const input = `document.querySelector('[role="combobox"]')`;
-  if (!(await evaluate(`!!${input}`))) {
-    await evaluate(`document.querySelector('[aria-label^="Open Wisp" i]')?.click()`);
-    for (let i = 0; i < 40 && !(await evaluate(`!!${input}`)); i++) await sleep(100);
+  // Click the notch until the bar is there (the UI may still be starting): up to 15 s.
+  for (let i = 0; i < 60 && !(await evaluate(`!!${input}`)); i++) {
+    if (i % 10 === 0)
+      await evaluate(`document.querySelector('[aria-label^="Open Wisp" i]')?.click()`);
+    await sleep(250);
   }
   if (!(await evaluate(`!!${input}`))) throw new Error("the command bar did not open");
   await evaluate(`(${input}).focus(), (${input}).select(), true`);
@@ -63,11 +72,20 @@ if (action === "bar") {
   let top = "";
   for (let i = 0; i < 30 && !new RegExp(expect, "i").test(top); i++) {
     await sleep(100); // results settle
-    top = await evaluate(`document.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? ""`);
+    top = await evaluate(
+      `document.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? ""`,
+    );
   }
-  if (!new RegExp(expect, "i").test(top)) throw new Error(`top result is "${top.slice(0, 80)}", not /${expect}/: Enter not pressed`);
+  if (!new RegExp(expect, "i").test(top))
+    throw new Error(`top result is "${top.slice(0, 80)}", not /${expect}/: Enter not pressed`);
   for (const type of ["keyDown", "keyUp"])
-    await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key: "Enter",
+      code: "Enter",
+      windowsVirtualKeyCode: 13,
+      text: type === "keyDown" ? "\r" : undefined,
+    });
   console.log(JSON.stringify({ typed: text, ran: top.slice(0, 60) }));
 } else if (action === "invoke") {
   // Not awaited: quit_app ends the page before it could answer.

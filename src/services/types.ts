@@ -104,6 +104,23 @@ export interface Settings {
   notificationsEnabled: boolean;
   telemetryOptIn: boolean;
   allowedApps: AllowedApp[];
+  /** The lyrics visualizer opens when Wisp starts (host-managed: open or close it instead). */
+  visualizerOpen: boolean;
+  /** A Stanza overlay the user chose (host-managed: set in a native file picker). */
+  visualizerExe: string | null;
+}
+
+/** Where the lyrics visualizer's overlay is, and whether it can open. */
+export interface VisualizerStatus {
+  open: boolean;
+  /** The overlay opening would start. */
+  exe: string | null;
+  /** The user's own choice, if any. */
+  custom: string | null;
+  /** Wisp has one bundled. */
+  bundled: boolean;
+  /** Why it can't open, if it can't. */
+  problem: string | null;
 }
 
 export type HoldChord =
@@ -354,6 +371,8 @@ export const DEFAULT_SETTINGS: Settings = {
     { name: "paint", target: "mspaint.exe" },
     { name: "file explorer", target: "explorer.exe" },
   ],
+  visualizerOpen: false,
+  visualizerExe: null,
 };
 
 export interface RequestLog {

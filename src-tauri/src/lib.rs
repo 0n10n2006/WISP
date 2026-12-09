@@ -198,6 +198,10 @@ pub fn run() {
                     housekeeping(&warm);
                 }
             });
+            // The lyrics visualizer, if it was open when Wisp last ran.
+            if !self_test {
+                visualizer::restore(&handle);
+            }
             if !settings.onboarding_complete && !self_test {
                 windows::open_settings(&handle, Some("welcome".into()));
             }
@@ -340,6 +344,9 @@ pub fn run() {
             commands::dashboard::media_command,
             commands::dashboard::visualizer_state,
             commands::dashboard::set_visualizer,
+            commands::dashboard::visualizer_status,
+            commands::dashboard::visualizer_choose,
+            commands::dashboard::visualizer_use_bundled,
             commands::dashboard::set_radio,
             commands::dashboard::set_dark_mode,
             commands::dashboard::stats_snapshot,

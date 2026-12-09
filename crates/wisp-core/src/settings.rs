@@ -253,6 +253,12 @@ pub struct Settings {
     pub telemetry_opt_in: bool,
     /// Allowlisted applications the model may ask to open.
     pub allowed_apps: Vec<AllowedApp>,
+    /// The lyrics visualizer was on when last closed or opened: it opens again
+    /// when Wisp starts. Host-only: changed by opening or closing it.
+    pub visualizer_open: bool,
+    /// A Stanza overlay chosen by the user instead of the bundled one.
+    /// Host-only (a program Wisp runs): set in a native file picker.
+    pub visualizer_exe: Option<String>,
 }
 
 /// A site search the bar can run: `prefix` then the words, e.g. "g cats".
@@ -424,6 +430,8 @@ impl Default for Settings {
                     target: "explorer.exe".into(),
                 },
             ],
+            visualizer_open: false,
+            visualizer_exe: None,
         }
     }
 }
@@ -625,6 +633,9 @@ impl Settings {
         s.wallpaper_folders = self.wallpaper_folders.clone();
         s.index_folders = self.index_folders.clone();
         s.settings_rev = self.settings_rev;
+        // A program path Wisp runs, and whether it runs: never from the UI.
+        s.visualizer_exe = self.visualizer_exe.clone();
+        s.visualizer_open = self.visualizer_open;
         s.validated()
     }
 }
@@ -928,6 +939,19 @@ mod tests {
         assert!(s.recent_wallpapers.is_empty());
         assert!(s.wallpaper_folders.is_empty());
         assert!(s.index_folders.is_empty());
+    }
+
+    #[test]
+    fn patches_cannot_choose_or_start_the_visualizer() {
+        let stored = Settings {
+            visualizer_exe: Some("C:/Tools/stanza-overlay.exe".into()),
+            ..Settings::default()
+        };
+        let s = stored
+            .patched(&json!({"visualizerExe": "C:/x/evil.exe", "visualizerOpen": true}))
+            .unwrap();
+        assert_eq!(s.visualizer_exe, stored.visualizer_exe);
+        assert!(!s.visualizer_open);
     }
 
     #[test]

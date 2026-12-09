@@ -1,8 +1,14 @@
-"""End-to-end check of the lyrics visualizer in the real Wisp app (debug build + Vite dev server), against a scripted
+r"""End-to-end check of the lyrics visualizer in the real Wisp app (debug build + Vite dev server), against a scripted
 media session (tests/fakeplayer.ps1: no audio, a test title and timeline).
 
     cd src-tauri && TAURI_CONFIG='{"identifier":"app.wisp.e2e"}' CARGO_TARGET_DIR=../target/e2e cargo build -p wisp
     python -I tests/visualizer_e2e.py <path to stanza-overlay.exe (packaged folder)>
+
+Or against a release build with the visualizer bundled (scripts/build-with-visualizer.ps1 plus
+--config '{"identifier":"app.wisp.e2e"}', in its own CARGO_TARGET_DIR): no Vite, no WISP_VISUALIZER_EXE, and the
+overlay must be the one in Wisp's visualizer\ folder.
+
+    python -I tests/visualizer_e2e.py --bundled <path to that wisp.exe>
 
 The build uses its own identifier, so the test has its own data folder, WebView profile and single-instance lock and
 never touches your Wisp settings or history (and can run while your Wisp does). Shared by name with your Wisp: the API
@@ -19,8 +25,13 @@ Needs: that build, node_modules installed, Node 22+ (built-in WebSocket), ports 
 import atexit, ctypes, ctypes.wintypes as W, glob, json, os, re, socket, subprocess, sys, time, winreg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OVERLAY = os.path.abspath(sys.argv[1])
-WISP = os.path.join(ROOT, "target", "e2e", "debug", "wisp.exe")
+BUNDLED = sys.argv[1] == "--bundled"
+if BUNDLED:
+    WISP = os.path.abspath(sys.argv[2])
+    OVERLAY = os.path.join(os.path.dirname(WISP), "visualizer", "stanza-overlay.exe")
+else:
+    OVERLAY = os.path.abspath(sys.argv[1])
+    WISP = os.path.join(ROOT, "target", "e2e", "debug", "wisp.exe")
 IDENT = "app.wisp.e2e"
 CDP_PORT = 9333
 NO_WINDOW = 0x08000000  # helpers must not open console windows
@@ -92,17 +103,29 @@ def dump_log(title):
     for line in log_text().splitlines():
         if re.search(r"now playing|lyrics:|sync:|nothing playing|embedded|feed:|summary", line): print("  " + line[24:])
 
+def exe_of(pid):
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid}).Path"],
+                         capture_output=True, text=True, creationflags=NO_WINDOW).stdout.strip()
+    return os.path.normcase(out)
+
 if not os.path.isfile(WISP): abort(f"build the test app first (see the top of this file): {WISP} is missing")
-for port in (1420, CDP_PORT):
+if BUNDLED and not os.path.isfile(OVERLAY): abort(f"no bundled overlay next to that Wisp: {OVERLAY} is missing")
+DEV = not BUNDLED  # a debug build loads its UI from Vite
+for port in ((1420, CDP_PORT) if DEV else (CDP_PORT,)):
     if port_open(port): abort(f"port {port} is in use: something else would answer for the test's Wisp")
 if processes("stanza-overlay.exe"): abort("a Stanza overlay is already running (single instance): close it first")
 if os.path.exists(log_path()): os.remove(log_path())
+# The test's own settings (its own identifier): start from defaults, so nothing is remembered from a previous run.
+SETTINGS = os.path.expandvars(rf"%APPDATA%\{IDENT}\settings.json")
+if os.path.exists(SETTINGS): os.remove(SETTINGS)
 
-env = dict(os.environ, WISP_VISUALIZER_EXE=OVERLAY,
-           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={CDP_PORT}")
-vite = subprocess.Popen("npm run dev", cwd=ROOT, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-procs.append(vite)
-if not wait(60, lambda: port_open(1420)): abort("Vite did not start on port 1420")
+env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={CDP_PORT}")
+env.pop("WISP_VISUALIZER_EXE", None)
+if not BUNDLED: env["WISP_VISUALIZER_EXE"] = OVERLAY
+if DEV:
+    vite = subprocess.Popen("npm run dev", cwd=ROOT, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    procs.append(vite)
+    if not wait(60, lambda: port_open(1420)): abort("Vite did not start on port 1420")
 
 # The scripted player (times from its start): song A from 60 s; pause at 34 s; resume at 42 s; seek to 150 s at 48 s;
 # song B from 30 s at 58 s; stop at 74 s.
@@ -131,6 +154,8 @@ check("Wisp alone starts no visualizer", not processes("stanza-overlay.exe"))
 bar_command("lyrics", "lyrics visualizer")
 check("\"lyrics\" opens the visualizer as Wisp's child", wait(8, lambda: children(wisp)), str(children(wisp)))
 first = set(children(wisp))
+check("it runs the overlay " + ("bundled in Wisp's visualizer folder" if BUNDLED else "WISP_VISUALIZER_EXE names"),
+      first and all(exe_of(pid) == os.path.normcase(OVERLAY) for pid in first), str([exe_of(pid) for pid in first]))
 check("its overlay window is shown", wait(5, lambda: u32.IsWindowVisible(u32.FindWindowW("StanzaWindowsOverlay", None))))
 check("lyrics found for the playing track", wait(25, lambda: re.search(r"lyrics: \d+ words .* for Bohemian Rhapsody", log_text())))
 check("lyrics found for the next track", wait(70, lambda: re.search(r"lyrics: \d+ words .* for Imagine", log_text())))
@@ -172,9 +197,8 @@ cdp("invoke", "quit_app")
 check("quitting Wisp closes the visualizer", wait(10, lambda: wisp.poll() is not None and not processes("stanza-overlay.exe")))
 check("which quit cleanly", "summary: exit code 0" in log_text())
 
-wisp = start_wisp()
-bar_command("lyrics", "lyrics visualizer")
-check("opens again in a new Wisp", wait(8, lambda: children(wisp)), str(children(wisp)))
+wisp = start_wisp()  # it was open when Wisp quit: it is remembered
+check("Wisp opens it again by itself at the next start (remembered)", wait(8, lambda: children(wisp)), str(children(wisp)))
 subprocess.run(["taskkill", "/F", "/PID", str(wisp.pid)], capture_output=True)  # Wisp crashes
 check("killing Wisp takes the overlay with it (no orphan)", wait(8, lambda: not processes("stanza-overlay.exe")))
 check("no overlay window left after the crash", not u32.FindWindowW("StanzaWindowsOverlay", None))

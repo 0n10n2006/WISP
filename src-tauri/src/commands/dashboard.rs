@@ -65,6 +65,40 @@ pub async fn set_visualizer(app: AppHandle, open: bool) -> CmdResult<bool> {
     blocking(move || crate::visualizer::set_open(&app, open)).await
 }
 
+/// Where the visualizer's overlay is, and whether it can open (Settings).
+#[tauri::command(async)]
+pub fn visualizer_status(app: AppHandle) -> crate::visualizer::Status {
+    crate::visualizer::status(&app)
+}
+
+/// Choose a Stanza overlay in a native file picker (the UI never names the
+/// program Wisp runs). Unchanged if the picker is cancelled.
+#[tauri::command]
+pub async fn visualizer_choose(app: AppHandle) -> CmdResult<crate::visualizer::Status> {
+    use tauri_plugin_dialog::DialogExt;
+    let a = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        a.dialog()
+            .file()
+            .set_title("Choose stanza-overlay.exe")
+            .add_filter("Stanza overlay", &["exe"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| wisp_core::WispError::internal(e.to_string()))?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(crate::visualizer::status(&app));
+    };
+    let path = path.to_string_lossy().into_owned();
+    blocking(move || crate::visualizer::set_exe(&app, Some(path))).await
+}
+
+/// Go back to the bundled overlay.
+#[tauri::command]
+pub async fn visualizer_use_bundled(app: AppHandle) -> CmdResult<crate::visualizer::Status> {
+    blocking(move || crate::visualizer::set_exe(&app, None)).await
+}
+
 #[tauri::command]
 pub async fn set_volume(percent: u8) -> CmdResult<()> {
     com_worker::run(move || system_controls::set_volume(percent.min(100))).await?

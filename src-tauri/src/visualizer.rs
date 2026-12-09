@@ -10,10 +10,12 @@
 //! mode, and it quits when its stdin closes, so it can't outlive Wisp, even
 //! if Wisp crashes.
 //!
-//! Where the overlay is: `WISP_VISUALIZER_EXE`, else
-//! `visualizer\stanza-overlay.exe` next to Wisp's exe. It is never started
-//! unless the user opens the visualizer.
+//! Where the overlay is: `WISP_VISUALIZER_EXE` (for development), else the one
+//! the user chose in Settings, else the bundled one (`visualizer\` in Wisp's
+//! resources, which is next to `wisp.exe`). It is never started unless the
+//! user opens the visualizer, or had it open when Wisp last ran.
 
+use crate::state::AppState;
 use serde::Serialize;
 use std::io::Write;
 use std::path::PathBuf;
@@ -56,31 +58,128 @@ fn not_found(searched: &[PathBuf]) -> WispError {
     WispError::new(
         ErrorCode::Unsupported,
         format!(
-            "The lyrics visualizer isn't installed. Put the Stanza overlay package at {} (or set WISP_VISUALIZER_EXE).",
+            "The lyrics visualizer isn't installed. Put the Stanza overlay package at {}, or choose its stanza-overlay.exe in Settings.",
             list.join(" or ")
         ),
     )
 }
 
-fn exe_path() -> Result<PathBuf> {
-    let mut searched = Vec::new();
-    if let Some(p) = std::env::var_os("WISP_VISUALIZER_EXE").map(PathBuf::from) {
-        if p.is_file() {
-            return Ok(p);
-        }
-        searched.push(p);
-    }
+/// Where a bundled overlay would be: Wisp's resources, then next to its exe.
+fn bundled_candidates(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = app.path().resource_dir().into_iter().collect();
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.to_path_buf()))
     {
-        let p = dir.join("visualizer").join("stanza-overlay.exe");
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs.into_iter()
+        .map(|d| d.join("visualizer").join("stanza-overlay.exe"))
+        .collect()
+}
+
+fn bundled(app: &AppHandle) -> Option<PathBuf> {
+    bundled_candidates(app).into_iter().find(|p| p.is_file())
+}
+
+fn exe_path(app: &AppHandle) -> Result<PathBuf> {
+    if let Some(p) = std::env::var_os("WISP_VISUALIZER_EXE").map(PathBuf::from) {
         if p.is_file() {
             return Ok(p);
         }
-        searched.push(p);
     }
-    Err(not_found(&searched))
+    if let Some(chosen) = app.state::<AppState>().settings().visualizer_exe {
+        let p = PathBuf::from(&chosen);
+        // The one the user chose, or a clear error: never quietly another one.
+        return if p.is_file() {
+            Ok(p)
+        } else {
+            Err(WispError::new(
+                ErrorCode::Unsupported,
+                format!("The Stanza overlay you chose is missing ({chosen}). Choose it again in Settings, or use the bundled one."),
+            ))
+        };
+    }
+    bundled(app).ok_or_else(|| not_found(&bundled_candidates(app)))
+}
+
+/// What Settings shows.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub open: bool,
+    /// The overlay that opening would start, if there is one.
+    pub exe: Option<String>,
+    /// The user's own choice, if any.
+    pub custom: Option<String>,
+    /// Whether Wisp has one bundled.
+    pub bundled: bool,
+    /// Why it can't be opened, if it can't.
+    pub problem: Option<String>,
+}
+
+pub fn status(app: &AppHandle) -> Status {
+    let found = exe_path(app);
+    Status {
+        open: is_open(),
+        exe: found.as_ref().ok().map(|p| p.display().to_string()),
+        custom: app.state::<AppState>().settings().visualizer_exe,
+        bundled: bundled(app).is_some(),
+        problem: found.err().map(|e| e.message),
+    }
+}
+
+/// Remember the choice (it opens again when Wisp starts).
+fn remember(app: &AppHandle, open: bool) {
+    let state = app.state::<AppState>();
+    if state.settings().visualizer_open != open {
+        let _ = crate::commands::settings::commit(app, &state, |mut s| {
+            s.visualizer_open = open;
+            Ok(s)
+        });
+    }
+}
+
+/// Use `exe` (or the bundled overlay, if `None`) from now on; restarts it if open.
+pub fn set_exe(app: &AppHandle, exe: Option<String>) -> Result<Status> {
+    if let Some(p) = &exe {
+        let path = PathBuf::from(p);
+        let named = path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("stanza-overlay.exe"));
+        if !named || !path.is_file() || p.starts_with("\\\\") {
+            return Err(WispError::invalid(
+                "Choose stanza-overlay.exe from a Stanza overlay package on this PC.",
+            ));
+        }
+    }
+    let state = app.state::<AppState>();
+    crate::commands::settings::commit(app, &state, |mut s| {
+        s.visualizer_exe = exe;
+        Ok(s)
+    })?;
+    if is_open() {
+        set_open(app, false)?;
+        set_open(app, true)?;
+    }
+    Ok(status(app))
+}
+
+/// At startup: open it again if it was open when Wisp last ran. If it can't
+/// be, say so once and stop trying at every start.
+pub fn restore(app: &AppHandle) {
+    if !app.state::<AppState>().settings().visualizer_open {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = set_open(&app, true) {
+            report(&app, &e);
+            remember(&app, false);
+        }
+    });
 }
 
 /// Tell the UI and the tray menu. The tray update is posted to the main
@@ -91,7 +190,7 @@ fn notify(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || crate::tray::sync_visualizer(open));
 }
 
-/// Open or close the visualizer. Returns whether it is open now.
+/// Open or close the visualizer (and remember it). Returns whether it is open now.
 pub fn set_open(app: &AppHandle, open: bool) -> Result<bool> {
     let result = {
         let _turn = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
@@ -103,7 +202,9 @@ pub fn set_open(app: &AppHandle, open: bool) -> Result<bool> {
         }
     };
     notify(app);
-    result.map(|_| is_open())
+    result?;
+    remember(app, open);
+    Ok(is_open())
 }
 
 /// Why the overlay ended by itself, in words for the user.
@@ -119,7 +220,7 @@ fn start(app: &AppHandle) -> Result<()> {
     if is_open() {
         return Ok(());
     }
-    let exe = exe_path()?;
+    let exe = exe_path(app)?;
     let log = app.path().app_log_dir().ok().map(|d| {
         let _ = std::fs::create_dir_all(&d);
         d.join("visualizer.log")

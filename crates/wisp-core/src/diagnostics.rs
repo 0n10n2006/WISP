@@ -85,6 +85,7 @@ const SAFE_SETTINGS: &[&str] = &[
     "historyRetentionDays",
     "notificationsEnabled",
     "telemetryOptIn",
+    "visualizerOpen",
 ];
 
 /// Settings that can hold paths, places, names or free text: reported only
@@ -118,6 +119,10 @@ fn summarised_settings(s: &Settings) -> serde_json::Map<String, serde_json::Valu
     put("neverOverApps", serde_json::json!(s.never_over_apps.len()));
     put("indexFolders", serde_json::json!(s.index_folders.len()));
     put("webShortcuts", serde_json::json!(s.web_shortcuts.len()));
+    put(
+        "visualizerExeSet",
+        serde_json::json!(s.visualizer_exe.is_some()),
+    );
     m
 }
 
@@ -135,6 +140,7 @@ const SUMMARISED_KEYS: &[&str] = &[
     "neverOverApps",
     "micDevice",
     "windowPosition",
+    "visualizerExe",
 ];
 
 pub fn build(input: DiagnosticsInput) -> DiagnosticsReport {

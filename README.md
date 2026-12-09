@@ -293,8 +293,9 @@ Synced lyrics for whatever is playing, drawn over your desktop in the Constellat
 [Stanza](https://github.com/Rayhanson-Git/stanza): the words light up as they're sung. Clicks go straight through
 it, and it steps aside for fullscreen apps and games.
 
-- **Open and close:** Controls → Now playing → **Show lyrics visualizer**, the tray menu's **Lyrics visualizer**,
-  or type `lyrics` / `close lyrics` in the bar.
+- **Open and close:** Settings → General → **Lyrics visualizer**, Controls → Now playing → **Show lyrics visualizer**,
+  the tray menu's **Lyrics visualizer**, or type `lyrics` / `close lyrics` in the bar. If it's on when Wisp quits,
+  it opens again the next time Wisp starts.
 - **Follows Wisp's now playing:** the track, pause and resume, seeking and the next song. It shows nothing when
   the player doesn't report a position (some browser tabs) or no lyrics are found, and puts the lyrics away 5 s after
   playback stops.
@@ -302,8 +303,17 @@ it, and it steps aside for fullscreen apps and games.
   and lrclib.net, as Stanza does. Found lyrics are cached in `%LOCALAPPDATA%\Temp\Stanza\Lyrics`. Nothing is
   looked up while it's closed.
 - **Install:** it's a separate program, the Stanza overlay for Windows (`stanza-windows`, built with its
-  `package.ps1`). Put the package folder at `visualizer\` next to `wisp.exe`, or point `WISP_VISUALIZER_EXE` at its
-  `stanza-overlay.exe`. Without it, opening the visualizer says it isn't installed; nothing else changes.
+  `package.ps1`). An installer built with it bundled installs it to `visualizer\` next to `wisp.exe`:
+
+  ```powershell
+  powershell -NoProfile -File scripts\build-with-visualizer.ps1 -Overlay <stanza-windows>\dist\stanza-overlay
+  ```
+
+  It copies the package to `src-tauri\visualizer\` (git-ignored) and builds with
+  `src-tauri\tauri.visualizer.conf.json`; plain `npm run tauri build` and CI build Wisp without it.
+  Otherwise choose its `stanza-overlay.exe` in Settings → General → Lyrics visualizer (**Use the bundled one** goes
+  back). For development, `WISP_VISUALIZER_EXE` overrides both. Without one, opening it says it isn't installed;
+  nothing else changes.
 - It runs as Wisp's child process only while open, and closes with Wisp (also if Wisp crashes).
   Its log is `visualizer.log` in Wisp's log folder.
 
@@ -370,9 +380,8 @@ as your key has them and retired ones are dropped by themselves. You can still p
 - Wi-Fi/Bluetooth toggles need Windows' radio access; some managed PCs block them.
 - Insert uses the clipboard. If your clipboard held an image, it isn't restored after inserting.
 - The clipboard history records text and links only.
-- The lyrics visualizer covers the primary monitor only, follows the player Windows shows as current (when two
-  apps play, it follows Windows' choice), isn't bundled with the installer yet, and is configured with
-  `WISP_VISUALIZER_EXE` or a `visualizer\` folder rather than a setting.
+- The lyrics visualizer covers the primary monitor only and follows the player Windows shows as current (when two
+  apps play, it follows Windows' choice). Release builds from CI don't bundle it (see Lyrics visualizer → Install).
 
 ## Development
 

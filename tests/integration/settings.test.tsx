@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/preact";
+import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { App } from "../../src/App";
 import { useSettings } from "../../src/state/settings";
@@ -134,5 +134,32 @@ describe("settings window", () => {
     await waitFor(() =>
       expect(useSettings.getState().snapshot?.settings.confirmActions).toBe("always"),
     );
+  });
+
+  it("turns the lyrics visualizer on, follows it, and chooses which overlay it runs", async () => {
+    const h = await setupMockHost({ windowKind: "settings", withKey: true, onboarded: true });
+    const user = userEvent.setup();
+    render(<App />);
+    const toggle = await screen.findByRole("switch", { name: /synced lyrics over the desktop/i });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(/bundled with Wisp/i)).toBeInTheDocument();
+    expect(screen.getByText(/NetEase and LRCLIB/i)).toBeInTheDocument();
+
+    const set = vi.spyOn(h, "setVisualizer");
+    await user.click(toggle);
+    expect(set).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(toggle).toBeChecked());
+    // Closed elsewhere (the bar, the tray): the switch follows.
+    await act(async () => {
+      await h.setVisualizer(false);
+    });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: /choose stanza-overlay\.exe/i }));
+    expect(await screen.findByText(/the overlay you chose/i)).toBeInTheDocument();
+    expect(screen.getByText(/D:.Tools.stanza-overlay.stanza-overlay\.exe/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /use the bundled one/i }));
+    expect(await screen.findByText(/bundled with Wisp/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use the bundled one/i })).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import {
 import { useSettings } from "../../state/settings";
 import { Choice, ExternalLink, LINKS, StatusLine, Toggle, useStatus } from "./common";
 import { OpenRouterSection, RoutingSection } from "./FreeModels";
+import { VisualizerSection } from "./VisualizerSection";
 
 function useSettingsValue(): Settings | null {
   return useSettings((s) => s.snapshot?.settings ?? null);
@@ -97,6 +98,7 @@ export function GeneralTab() {
           onChange={(startHidden) => void set({ startHidden })}
         />
       </section>
+      <VisualizerSection />
       <StatusLine status={status} />
     </div>
   );

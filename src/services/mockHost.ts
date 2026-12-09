@@ -427,6 +427,15 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
   let currentWall: string | null = null;
   const modelUse: ModelUsage[] = [];
   let visualizerOpen = false;
+  let visualizerCustom: string | null = null;
+  const visualizerStatus = () => ({
+    open: visualizerOpen,
+    exe:
+      visualizerCustom ?? String.raw`C:\Users\you\AppData\Local\Wisp\visualizer\stanza-overlay.exe`,
+    custom: visualizerCustom,
+    bundled: true,
+    problem: null,
+  });
   const listeners = {
     settings: new Set<(s: SettingsSnapshot) => void>(),
     layout: new Set<(l: IslandLayout) => void>(),
@@ -1282,6 +1291,15 @@ export function createMockHost(opts: MockHostOptions = {}): Host {
       return open;
     },
     onVisualizer: (cb) => on(listeners.visualizer, cb),
+    visualizerStatus: async () => visualizerStatus(),
+    visualizerChoose: async () => {
+      visualizerCustom = String.raw`D:\Tools\stanza-overlay\stanza-overlay.exe`;
+      return visualizerStatus();
+    },
+    visualizerUseBundled: async () => {
+      visualizerCustom = null;
+      return visualizerStatus();
+    },
     setRadio: async (kind, on) => {
       controls = {
         ...controls,

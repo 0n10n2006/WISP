@@ -3,6 +3,7 @@
 
 import type { WispError } from "./errors";
 import type {
+  VisualizerStatus,
   BrowserItem,
   BrowserTab,
   CurrencyRates,
@@ -212,6 +213,12 @@ export interface Host {
   setVisualizer(open: boolean): Promise<boolean>;
   /** Fires when it opens or closes, including by itself. */
   onVisualizer(cb: (open: boolean) => void): Unsubscribe;
+  /** Which overlay it runs and whether it can open (Settings). */
+  visualizerStatus(): Promise<VisualizerStatus>;
+  /** Choose stanza-overlay.exe in a native file picker; unchanged if cancelled. */
+  visualizerChoose(): Promise<VisualizerStatus>;
+  /** Forget the chosen overlay and use the bundled one. */
+  visualizerUseBundled(): Promise<VisualizerStatus>;
   setRadio(kind: "wifi" | "bluetooth", on: boolean): Promise<void>;
   setDarkMode(dark: boolean): Promise<void>;
   /** Dashboard: stats, weather, network. */
