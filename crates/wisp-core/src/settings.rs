@@ -203,7 +203,9 @@ pub struct Settings {
     /// Extra folders to index (chosen in a native folder picker; host-only).
     pub index_folders: Vec<String>,
     /// Also index every fixed drive (minus Windows and program folders), so
-    /// Windows Search isn't needed.
+    /// Windows Search isn't needed. On for new installs; off when missing
+    /// from a saved file, so an update never starts a whole-disk walk.
+    #[serde(default)]
     pub index_drives: bool,
     /// Search open browser tabs, history and bookmarks from the bar.
     pub browser_search: bool,
@@ -755,6 +757,8 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(old.settings_rev, 0);
+        // A file from before whole-drive indexing keeps it off.
+        assert!(!old.index_drives && Settings::default().index_drives);
         let m = old.migrated();
         assert!(!m.voice_enabled);
         assert_eq!(m.settings_rev, SETTINGS_REV);

@@ -73,7 +73,11 @@ fn ignorable(path: &Path, roots: &[Root]) -> bool {
     };
     // Windows' own folders on a watched drive change constantly: dropped
     // without touching the disk.
-    if files::is_drive_root(&root.path) && files::skip_at_drive_root(&parts[0]) {
+    // (A plain file such as `C:\drivers` is kept, as in `allowed_below`.)
+    if files::is_drive_root(&root.path)
+        && (!dirs.is_empty() || path.is_dir())
+        && files::skip_at_drive_root(&parts[0])
+    {
         return true;
     }
     dirs.iter().any(|d| files::skip_dir(d)) || (files::skip_file(last) && !path.is_dir())
@@ -322,7 +326,7 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
         return;
     };
     std::thread::sleep(START_DELAY);
-    db.warm_terms();
+    db.warm_terms(true);
     let mut _watcher: Option<notify::RecommendedWatcher> = None;
     // Changed paths waiting to be applied (true: look inside folders too),
     // with when the first and the latest of them arrived.
@@ -388,6 +392,8 @@ fn worker(app: AppHandle, tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>) {
                 if enabled {
                     apply_changes(db, &state.files.roots(), pending.drain());
                     state.files.recount();
+                    // Throttled: at most every couple of minutes.
+                    db.warm_terms(false);
                     emit(&app);
                 } else {
                     pending.clear();
@@ -532,7 +538,7 @@ fn full_pass(app: &AppHandle, db: &FileIndex, roots: &[Root]) {
     }
     *files.scanned.lock().expect("scanned") = total;
     files.recount();
-    db.warm_terms();
+    db.warm_terms(true);
     files.indexing.store(false, Ordering::SeqCst);
     emit(app);
 }
@@ -545,10 +551,33 @@ fn root_of<'a>(path: &Path, roots: &'a [Root]) -> Option<&'a Root> {
         .max_by_key(|r| r.path.as_os_str().len())
 }
 
+/// Whether a folder between `root` and `path` is hidden, a system folder or
+/// a link: the full walk never goes in there.
+fn behind_hidden(path: &Path, root: &Root) -> bool {
+    path.ancestors()
+        .skip(1)
+        .take_while(|a| *a != root.path && a.starts_with(&root.path))
+        .any(|a| {
+            std::fs::symlink_metadata(a)
+                .is_ok_and(|m| m.file_type().is_symlink() || files::is_hidden(&m))
+        })
+}
+
 /// Bring the index up to date for paths the watcher reported.
 fn apply_changes(db: &FileIndex, roots: &[Root], paths: impl Iterator<Item = (PathBuf, bool)>) {
     let seen = now_ms();
-    let mut batch = Vec::new();
+    let mut batch = Vec::with_capacity(BATCH);
+    let mut total = 0usize;
+    // Written as it goes: one deep change can hold a million entries.
+    let mut add = |e: Entry, batch: &mut Vec<Entry>| {
+        batch.push(e);
+        total += 1;
+        if batch.len() >= BATCH {
+            let _ = db.upsert(batch, seen);
+            batch.clear();
+        }
+        total < files::MAX_ENTRIES
+    };
     for (path, deep) in paths {
         let Some(root) = root_of(&path, roots) else {
             continue;
@@ -565,6 +594,7 @@ fn apply_changes(db: &FileIndex, roots: &[Root], paths: impl Iterator<Item = (Pa
         if meta.file_type().is_symlink()
             || files::is_hidden(&meta)
             || !files::allowed_below(&path, root, is_dir)
+            || behind_hidden(&path, root)
         {
             let _ = db.remove(&key);
             continue;
@@ -576,17 +606,12 @@ fn apply_changes(db: &FileIndex, roots: &[Root], paths: impl Iterator<Item = (Pa
                 .filter(|o| o.path != root.path && o.path.starts_with(&path))
                 .map(|o| o.path.clone())
                 .collect();
-            files::walk_from(root, &path, &inner, &mut |e| {
-                batch.push(e);
-                batch.len() < files::MAX_ENTRIES
-            });
+            files::walk_from(root, &path, &inner, &mut |e| add(e, &mut batch));
         } else if let Some(e) = files::entry_for(&path, &meta, root) {
-            batch.push(e);
+            add(e, &mut batch);
         }
     }
-    for chunk in batch.chunks(BATCH) {
-        let _ = db.upsert(chunk, seen);
-    }
+    let _ = db.upsert(&batch, seen);
 }
 
 /// Open (or show in its folder) an indexed file, after checking it again.
@@ -735,6 +760,31 @@ mod tests {
         ));
         assert_eq!(overflow_gap(&roots), OVERFLOW_GAP_DRIVES);
         assert_eq!(overflow_gap(&roots[..1]), OVERFLOW_GAP);
+        // A plain file named like a skipped folder is kept, as the walk does.
+        let z = vec![Root::new(r"Z:\", false)];
+        assert!(!ignorable(Path::new(r"Z:\drivers"), &z));
+        assert!(ignorable(Path::new(r"Z:\drivers\x.inf"), &z));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn changes_inside_hidden_folders_are_left_out() {
+        let dir = std::env::temp_dir().join(format!("wisp-fh-{}", uuid::Uuid::new_v4()));
+        let secret = dir.join("Secret");
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("plan.pdf"), "x").unwrap();
+        let ok = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(&secret)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let db = FileIndex::open_in_memory().unwrap();
+        let roots = vec![Root::new(&dir, false)];
+        apply_changes(&db, &roots, [(secret.join("plan.pdf"), false)].into_iter());
+        assert!(db.search("plan", 5, 0).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

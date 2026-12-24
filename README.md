@@ -297,7 +297,7 @@ it, and it steps aside for fullscreen apps and games.
   the tray menu's **Lyrics visualizer**, or type `lyrics` / `close lyrics` in the bar. If it's on when Wisp quits,
   it opens again the next time Wisp starts.
 - **Follows Wisp's now playing:** the track, pause and resume, seeking and the next song. It shows nothing when
-  the player doesn't report a position (some browser tabs) or no lyrics are found, and puts the lyrics away 5 s after
+  the player doesn't report a position (some browser tabs) or no lyrics are found, and fades the lyrics out 5 s after
   playback stops.
 - **Your data:** while it's open, the title and artist of the playing song are looked up at music.163.com (NetEase)
   and lrclib.net, as Stanza does. Found lyrics are cached in `%LOCALAPPDATA%\Temp\Stanza\Lyrics`. Nothing is

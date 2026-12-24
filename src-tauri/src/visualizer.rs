@@ -3,10 +3,10 @@
 //! for whatever Wisp sees playing.
 //!
 //! Wisp owns the media state: one thread reads what's playing and where
-//! (`system_controls::playback`) every half second and writes it to the
-//! overlay's stdin as a JSON line (its `--feed` mode). The overlay looks up
-//! the lyrics itself (Stanza's own lookup: NetEase, then LRCLIB, by title and
-//! artist) and times them. It has no tray icon or hotkey of its own in this
+//! (`system_controls::playback`) when Windows reports a change, and every
+//! second, and writes it to the overlay's stdin as a JSON line (its `--feed`
+//! mode). The overlay looks up the lyrics itself (Stanza's own lookup:
+//! NetEase, then LRCLIB, by title and artist) and times them. It has no tray icon or hotkey of its own in this
 //! mode, and it quits when its stdin closes, so it can't outlive Wisp, even
 //! if Wisp crashes.
 //!
@@ -26,8 +26,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use wisp_core::{ErrorCode, Result, WispError};
 
-/// How often what's playing is sent (Stanza polls its players this often).
-const FEED_INTERVAL: Duration = Duration::from_millis(500);
+/// How often what's playing is sent. Changes are sent as they happen; this
+/// keeps the overlay's timing true, and covers a player that reports none.
+const FEED_INTERVAL: Duration = Duration::from_secs(1);
 
 struct Running {
     child: Arc<Mutex<Child>>,
@@ -274,7 +275,7 @@ fn start(app: &AppHandle) -> Result<()> {
 
 const NOTHING_PLAYING: &str = r#"{"none":true}"#;
 
-/// The feeder thread: what's playing, every half second, until asked to stop,
+/// The feeder thread: what's playing, now and as it changes, until asked to stop,
 /// the overlay goes away (its window closed, a crash), or a write fails.
 fn feed(mut stdin: ChildStdin, child: Arc<Mutex<Child>>, stop: &AtomicBool, app: &AppHandle) {
     #[cfg(windows)]
@@ -282,9 +283,10 @@ fn feed(mut stdin: ChildStdin, child: Arc<Mutex<Child>>, stop: &AtomicBool, app:
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
+    crate::system_controls::watch_players();
     let started = Instant::now();
     let mut last_line = String::new();
-    let mut last_sent = Instant::now() - FEED_INTERVAL * 10;
+    let mut last_sent = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         if child
             .lock()
@@ -297,11 +299,8 @@ fn feed(mut stdin: ChildStdin, child: Arc<Mutex<Child>>, stop: &AtomicBool, app:
             Some(p) => serde_json::to_string(&p).unwrap_or_default(),
             None => NOTHING_PLAYING.to_string(),
         };
-        // An unchanged "nothing playing" need not be repeated every tick.
-        if line != last_line
-            || line != NOTHING_PLAYING
-            || last_sent.elapsed() > Duration::from_secs(5)
-        {
+        // Nothing playing, or paused: said once, repeated now and then.
+        if line != last_line || last_sent.elapsed() > Duration::from_secs(5) {
             if writeln!(stdin, "{line}")
                 .and_then(|_| stdin.flush())
                 .is_err()
@@ -311,7 +310,10 @@ fn feed(mut stdin: ChildStdin, child: Arc<Mutex<Child>>, stop: &AtomicBool, app:
             last_line = line;
             last_sent = Instant::now();
         }
-        std::thread::sleep(FEED_INTERVAL);
+        std::thread::park_timeout(FEED_INTERVAL);
+        // One change comes as several events (a new song's title, then its
+        // position): read once they are all in.
+        std::thread::sleep(Duration::from_millis(100));
     }
     drop(stdin); // the overlay quits when its stdin closes
     if stop.load(Ordering::SeqCst) {
@@ -365,6 +367,7 @@ fn stop_running() {
     OPEN.store(false, Ordering::SeqCst);
     if let Some(r) = running {
         r.stop.store(true, Ordering::SeqCst);
+        r.feeder.thread().unpark();
         let _ = r.feeder.join(); // closes stdin on its way out
         reap(&r.child);
     }

@@ -24,6 +24,8 @@ pub struct Playback {
     pub playing: bool,
     pub duration: Option<f64>,
     pub position: Option<f64>,
+    /// Playing speed (1 is normal).
+    pub rate: f64,
 }
 
 /// The playing position from a media timeline, in seconds. Windows reports
@@ -90,7 +92,9 @@ fn unsupported() -> WispError {
 mod imp {
     use super::*;
     use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+    use windows::Foundation::TypedEventHandler;
     use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Session,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     };
@@ -103,6 +107,7 @@ mod imp {
     };
 
     use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     // These run on the COM worker thread only, so the objects are cached
@@ -222,42 +227,96 @@ mod imp {
     type Props = (String, i64, String, String, Instant);
     thread_local! {
         static PROPS: RefCell<Option<Props>> = const { RefCell::new(None) };
+        static WATCH: RefCell<Option<Watch>> = const { RefCell::new(None) };
+    }
+
+    /// Another player or another track: what `playback` keeps is out of date.
+    static STALE: AtomicBool = AtomicBool::new(false);
+
+    /// Windows' own notice of a play, pause, seek or track change, so the
+    /// visualizer follows at once instead of at its next look.
+    struct Watch {
+        app: String,
+        session: Session,
+        tokens: [i64; 3],
+    }
+
+    impl Watch {
+        /// Unparks the calling thread whenever `session` changes.
+        fn new(app: &str, session: &Session) -> windows::core::Result<Self> {
+            let (a, b, c) = (
+                std::thread::current(),
+                std::thread::current(),
+                std::thread::current(),
+            );
+            Ok(Self {
+                app: app.to_string(),
+                session: session.clone(),
+                tokens: [
+                    session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                        a.unpark();
+                        Ok(())
+                    }))?,
+                    session.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                        b.unpark();
+                        Ok(())
+                    }))?,
+                    session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                        STALE.store(true, Ordering::SeqCst);
+                        c.unpark();
+                        Ok(())
+                    }))?,
+                ],
+            })
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            let _ = self.session.RemovePlaybackInfoChanged(self.tokens[0]);
+            let _ = self.session.RemoveTimelinePropertiesChanged(self.tokens[1]);
+            let _ = self.session.RemoveMediaPropertiesChanged(self.tokens[2]);
+        }
+    }
+
+    /// Unpark the calling thread when another player takes over. Once per
+    /// thread: the handler goes with the thread's media manager.
+    pub fn watch_players() {
+        let thread = std::thread::current();
+        if let Some(m) = manager() {
+            let _ = m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+                STALE.store(true, Ordering::SeqCst);
+                thread.unpark();
+                Ok(())
+            }));
+        }
     }
 
     /// What's playing and where, for the visualizer. It runs on the
     /// visualizer's own thread, which gets its own media manager (they are
     /// per thread), so a slow player never holds up the dashboard controls.
     pub fn playback() -> Option<Playback> {
+        if STALE.swap(false, Ordering::SeqCst) {
+            PROPS.with(|c| *c.borrow_mut() = None);
+            WATCH.with(|c| *c.borrow_mut() = None);
+        }
         let session = manager()?.GetCurrentSession().ok()?;
         let app = session
             .SourceAppUserModelId()
             .map(|s| s.to_string())
             .unwrap_or_default();
-        let info = session.GetPlaybackInfo().ok();
-        let playing = info.as_ref().and_then(|i| i.PlaybackStatus().ok()) == Some(Status::Playing);
-        let rate = info
-            .as_ref()
-            .and_then(|i| i.PlaybackRate().ok())
-            .and_then(|r| r.Value().ok())
-            .filter(|r| *r > 0.0)
-            .unwrap_or(1.0);
-        let timeline = session.GetTimelineProperties().ok();
-        let get = |f: &dyn Fn(
-            &windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties,
-        ) -> windows::core::Result<i64>| {
-            timeline.as_ref().and_then(|t| f(t).ok()).unwrap_or(0)
-        };
-        let start = get(&|t| t.StartTime().map(|v| v.Duration));
-        let end = get(&|t| t.EndTime().map(|v| v.Duration));
-        let position = get(&|t| t.Position().map(|v| v.Duration));
-        let updated = get(&|t| t.LastUpdatedTime().map(|v| v.UniversalTime));
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| (d.as_nanos() / 100) as i64 + 116_444_736_000_000_000)
+        WATCH.with(|c| {
+            let mut watch = c.borrow_mut();
+            if watch.as_ref().is_none_or(|w| w.app != app) {
+                *watch = Watch::new(&app, &session).ok();
+            }
+        });
+        // The title first: it may take a while, and the position is as of now.
+        let end = session
+            .GetTimelineProperties()
+            .and_then(|t| t.EndTime())
+            .map(|v| v.Duration)
             .unwrap_or(0);
-        let (duration, position) =
-            timeline_position(start, end, position, updated, now, playing, rate);
-
         let cached = PROPS.with(|c| {
             c.borrow()
                 .as_ref()
@@ -284,6 +343,31 @@ mod imp {
                 (title, artist)
             }
         };
+
+        let info = session.GetPlaybackInfo().ok();
+        let playing = info.as_ref().and_then(|i| i.PlaybackStatus().ok()) == Some(Status::Playing);
+        let rate = info
+            .as_ref()
+            .and_then(|i| i.PlaybackRate().ok())
+            .and_then(|r| r.Value().ok())
+            .filter(|r| *r > 0.0)
+            .unwrap_or(1.0);
+        let timeline = session.GetTimelineProperties().ok();
+        let get = |f: &dyn Fn(
+            &windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties,
+        ) -> windows::core::Result<i64>| {
+            timeline.as_ref().and_then(|t| f(t).ok()).unwrap_or(0)
+        };
+        let start = get(&|t| t.StartTime().map(|v| v.Duration));
+        let end = get(&|t| t.EndTime().map(|v| v.Duration));
+        let position = get(&|t| t.Position().map(|v| v.Duration));
+        let updated = get(&|t| t.LastUpdatedTime().map(|v| v.UniversalTime));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| (d.as_nanos() / 100) as i64 + 116_444_736_000_000_000)
+            .unwrap_or(0);
+        let (duration, position) =
+            timeline_position(start, end, position, updated, now, playing, rate);
         Some(Playback {
             title,
             artist,
@@ -291,6 +375,7 @@ mod imp {
             playing,
             duration,
             position,
+            rate,
         })
     }
 
@@ -439,12 +524,15 @@ mod imp {
     pub fn playback() -> Option<Playback> {
         None
     }
+    pub fn watch_players() {}
     pub fn state() -> ControlsState {
         ControlsState::default()
     }
 }
 
-pub use imp::{media, now_playing, playback, set_muted, set_radio, set_volume, state};
+pub use imp::{
+    media, now_playing, playback, set_muted, set_radio, set_volume, state, watch_players,
+};
 
 /// Switch Windows between light and dark mode.
 /// Same path as the "dark mode" setting change: it also tells the taskbar

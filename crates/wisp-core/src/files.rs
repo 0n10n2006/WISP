@@ -955,7 +955,8 @@ impl FileIndex {
         }
         let mut scored: Vec<(f64, FileHit)> =
             hits.drain(..).map(|h| (score(&h, &q, now), h)).collect();
-        for (s, h) in self.meaning_matches(&q, kind, now)? {
+        // Best effort: a failure here must not hide the word matches.
+        for (s, h) in self.meaning_matches(&q, kind, now).unwrap_or_default() {
             if !scored.iter().any(|(_, o)| o.id == h.id) {
                 scored.push((s, h));
             }
@@ -983,14 +984,15 @@ impl FileIndex {
         if !q
             .words
             .iter()
-            .all(|w| w.len() >= 3 && m.piece_count(w) == 1)
+            // Length first: splitting a long pasted blob is slow.
+            .all(|w| (3..=16).contains(&w.len()) && m.piece_count(w) == 1)
         {
             return Ok(Vec::new());
         }
         let Some(v) = m.embed(&q.words.join(" ")) else {
             return Ok(Vec::new());
         };
-        let terms = self.terms(false)?;
+        let terms = self.terms()?;
         let related: Vec<(String, f32)> = terms
             .near(&v, MAX_RELATED + q.words.len(), MIN_SIMILARITY)
             .into_iter()
@@ -1010,7 +1012,10 @@ impl FileIndex {
                      WHERE files_fts MATCH ?1 AND (?2 IS NULL OR f.kind = ?2) LIMIT 50"
                 ))?;
                 // The whole word ("cost", not "Costa"): terms are plain letters.
-                let rows = stmt.query_map(params![format!("\"{term}\""), kind], hit_from)?;
+                // Not on a folder's first word: that's the root's label
+                // ("Music/…"), which would pull in the whole root.
+                let m = format!("name : \"{term}\" OR (folder : \"{term}\" NOT folder : ^\"{term}\")");
+                let rows = stmt.query_map(params![m, kind], hit_from)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()
             })?;
             for h in rows {
@@ -1021,37 +1026,49 @@ impl FileIndex {
         Ok(out)
     }
 
-    /// Build the words for search by meaning now (after indexing), so the
-    /// first query doesn't wait for it.
-    pub fn warm_terms(&self) {
-        let _ = self.terms(true);
+    /// Rebuild the words for search by meaning if the index has changed: at
+    /// once when `now` (after a full pass), else at most every
+    /// [`TERMS_REFRESH`]. Called by the indexer only, so typing never waits
+    /// on it.
+    // ponytail: the vocab read still holds the connection (searches wait for
+    // it); a second read-only connection if that shows up.
+    pub fn warm_terms(&self, now: bool) {
+        let Ok(changes) = self.with(|c| Ok(c.total_changes())) else {
+            return;
+        };
+        let stale = match self.terms.lock() {
+            Ok(cache) => match cache.built {
+                None => true,
+                Some(at) => cache.changes != changes && (now || at.elapsed() >= TERMS_REFRESH),
+            },
+            Err(_) => true,
+        };
+        if !stale {
+            return;
+        }
+        let Ok(words) = self.with(|c| {
+            let mut stmt = c.prepare_cached("SELECT term FROM temp.files_vocab")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        }) else {
+            return;
+        };
+        // Embedded outside every lock; only the swap takes one.
+        let terms = std::sync::Arc::new(crate::semantic::Terms::build(words));
+        let mut cache = self.terms.lock().unwrap_or_else(|e| e.into_inner());
+        *cache = TermCache {
+            terms,
+            changes,
+            built: Some(std::time::Instant::now()),
+        };
     }
 
-    /// The embedded words of the index, rebuilt when it has changed: at
-    /// once when `now` (after indexing), else at most every [`TERMS_REFRESH`]
-    /// so typing never waits on it.
-    fn terms(&self, now: bool) -> Result<std::sync::Arc<crate::semantic::Terms>> {
-        let mut cache = self
+    /// The embedded words of the index, as last built (empty before then).
+    fn terms(&self) -> Result<std::sync::Arc<crate::semantic::Terms>> {
+        let cache = self
             .terms
             .lock()
             .map_err(|_| WispError::storage("The file index is unavailable"))?;
-        let changes = self.with(|c| Ok(c.total_changes()))?;
-        let stale = match cache.built {
-            None => true,
-            Some(at) => cache.changes != changes && (now || at.elapsed() >= TERMS_REFRESH),
-        };
-        if stale {
-            let words = self.with(|c| {
-                let mut stmt = c.prepare_cached("SELECT term FROM temp.files_vocab")?;
-                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()
-            })?;
-            *cache = TermCache {
-                terms: std::sync::Arc::new(crate::semantic::Terms::build(words)),
-                changes,
-                built: Some(std::time::Instant::now()),
-            };
-        }
         Ok(cache.terms.clone())
     }
 
@@ -1367,10 +1384,14 @@ mod tests {
                     "Documents",
                     FileKind::Document,
                 ),
+                entry("/m/track01.mp3", "track01.mp3", "Music", FileKind::Audio),
             ],
             1,
         )
         .unwrap();
+        // Searching never builds the words itself: the indexer does.
+        assert!(idx.search("vacation", 10, 0).unwrap().len() == 1);
+        idx.warm_terms(true);
         let names = |q: &str| -> Vec<String> {
             idx.search(q, 10, 1_700_000_000)
                 .unwrap()
@@ -1383,16 +1404,17 @@ mod tests {
         assert!(found.contains(&"Holiday".to_string()), "{found:?}");
         assert!(found.contains(&"beach.jpg".to_string()), "{found:?}");
         assert!(!found.contains(&"kernel.txt".to_string()));
+        // A root's label ("Music") doesn't pull in everything below it.
+        assert!(!names("song").contains(&"track01.mp3".to_string()));
         // Words added after a warm-up are found once it's warmed again
         // (as the indexer does after each pass).
-        idx.warm_terms();
         idx.upsert(
             &[entry("/d/Trip", "Trip", "Documents", FileKind::Folder)],
             2,
         )
         .unwrap();
         assert!(!names("journey").contains(&"Trip".to_string()));
-        idx.warm_terms();
+        idx.warm_terms(true);
         assert!(
             names("journey").contains(&"Trip".to_string()),
             "{:?}",
