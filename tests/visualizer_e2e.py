@@ -4,6 +4,10 @@ media session (tests/fakeplayer.ps1: no audio, a test title and timeline).
     cd src-tauri && TAURI_CONFIG='{"identifier":"app.wisp.e2e"}' CARGO_TARGET_DIR=../target/e2e cargo build -p wisp
     python -I tests/visualizer_e2e.py <path to stanza-overlay.exe (packaged folder)>
 
+Elevated (an administrator shell, CI) WebView2 ignores the DevTools port this test passes through the environment: then
+build it in, by adding "additionalBrowserArgs": "--remote-debugging-port=9333" to the island window in TAURI_CONFIG
+(stanza-windows' wisp-bundle workflow does).
+
 Or against a release build with the visualizer bundled (scripts/build-with-visualizer.ps1 plus
 --config '{"identifier":"app.wisp.e2e"}', in its own CARGO_TARGET_DIR): no Vite, no WISP_VISUALIZER_EXE, and the
 overlay must be the one in Wisp's visualizer\ folder.
@@ -88,7 +92,7 @@ def cdp(*args):
     out = subprocess.run(["node", os.path.join(ROOT, "tests", "cdp.mjs"), str(CDP_PORT), *args],
                          capture_output=True, text=True, creationflags=NO_WINDOW, timeout=120, encoding="utf-8", errors="replace")
     if out.returncode:
-        why = [l for l in out.stderr.splitlines() if "Error" in l] or [out.stderr.strip()[-300:]]
+        why = [l for l in out.stderr.splitlines() if re.match(r"\w*Error: ", l)] or [out.stderr.strip()[-300:]]
         abort(f"driving Wisp's page failed: {why[0]}; Wisp processes: {processes('wisp.exe')}, page processes: {len(processes('msedgewebview2.exe'))}")
     print(f"[INFO] {out.stdout.strip()}", flush=True)
 def bar_command(text, expect):
