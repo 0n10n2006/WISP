@@ -296,6 +296,7 @@ it, and it steps aside for fullscreen apps and games.
 - **Open and close:** Settings → General → **Lyrics visualizer**, Controls → Now playing → **Show lyrics visualizer**,
   the tray menu's **Lyrics visualizer**, or type `lyrics` / `close lyrics` in the bar. If it's on when Wisp quits,
   it opens again the next time Wisp starts.
+- **Never in the way:** the lyrics stay below Wisp's notch and open bar, and above other programs' windows.
 - **Follows Wisp's now playing:** the track, pause and resume, seeking and the next song. It shows nothing when
   the player doesn't report a position (some browser tabs) or no lyrics are found, and fades the lyrics out 5 s after
   playback stops.

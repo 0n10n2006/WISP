@@ -1,5 +1,5 @@
 //! The lyrics visualizer: Stanza's Constellation lyrics, drawn over the
-//! desktop by `stanza-overlay.exe` (the Windows port in wisp-music), shown
+//! desktop by `stanza-overlay.exe` (the stanza-windows repository), shown
 //! for whatever Wisp sees playing.
 //!
 //! Wisp owns the media state: one thread reads what's playing and where

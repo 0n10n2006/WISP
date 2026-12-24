@@ -2,7 +2,7 @@
 #
 #   powershell -NoProfile -File scripts\build-with-visualizer.ps1 -Overlay <stanza-overlay package folder> [-- tauri build args]
 #
-# The overlay is the Stanza overlay for Windows (wisp-music\stanza-windows, built with its package.ps1:
+# The overlay is the Stanza overlay for Windows (the stanza-windows repository, built with its package.ps1:
 # dist\stanza-overlay). It is copied into src-tauri\visualizer\ (git-ignored) and bundled through
 # src-tauri\tauri.visualizer.conf.json, so it installs to <Wisp>\visualizer\. Plain `npm run tauri build`
 # (and CI) still builds Wisp without it.
