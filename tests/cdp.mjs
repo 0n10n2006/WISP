@@ -3,12 +3,15 @@
 // The test starts Wisp with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port> (localhost only).
 //   node tests/cdp.mjs <port> bar <expect> <text>   opens the bar if needed, types <text>, and presses Enter only if
 //                                                  the top result matches the regex <expect> (else exits non-zero)
+//   node tests/cdp.mjs <port> ready                waits until Wisp's page is up
 //   node tests/cdp.mjs <port> invoke <command>      calls a Wisp command (e.g. quit_app) from its page
 const [port, action, ...rest] = process.argv.slice(2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function islandPage() {
-  for (let i = 0; i < 40; i++) {
+  // A cold start on a slow machine (first WebView2 profile, Vite's first build) takes a while.
+  let seen = "no answer on the port";
+  for (let i = 0; i < 180; i++) {
     try {
       const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       // The island is index.html without ?window=… (settings and capture windows have a query).
@@ -19,10 +22,13 @@ async function islandPage() {
           /^http:\/\/(localhost:1420|tauri\.localhost)\/?(index\.html)?$/.test(p.url),
       );
       if (page) return page;
-    } catch {}
+      seen = `pages: ${pages.map((p) => `${p.type} ${p.url}`).join(", ") || "none"}`;
+    } catch (e) {
+      seen = `${e.message} (${e.cause?.code ?? "?"})`;
+    }
     await sleep(250);
   }
-  throw new Error("Wisp's island page did not appear on the DevTools port");
+  throw new Error(`Wisp's island page did not appear on the DevTools port (${seen})`);
 }
 
 function connect(url) {
@@ -56,7 +62,9 @@ await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 if (!(await evaluate(`!!window.__TAURI_INTERNALS__`)))
   throw new Error("the page on this port is not Wisp's");
 
-if (action === "bar") {
+if (action === "ready") {
+  console.log(JSON.stringify({ ready: page.url }));
+} else if (action === "bar") {
   const [expect, ...words] = rest;
   const text = words.join(" ");
   const input = `document.querySelector('[role="combobox"]')`;

@@ -86,8 +86,10 @@ def port_open(port):
 
 def cdp(*args):
     out = subprocess.run(["node", os.path.join(ROOT, "tests", "cdp.mjs"), str(CDP_PORT), *args],
-                         capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60)
-    if out.returncode: abort(f"driving Wisp's page failed: {out.stderr.strip()[-300:]}")
+                         capture_output=True, text=True, creationflags=NO_WINDOW, timeout=120, encoding="utf-8", errors="replace")
+    if out.returncode:
+        why = [l for l in out.stderr.splitlines() if "Error" in l] or [out.stderr.strip()[-300:]]
+        abort(f"driving Wisp's page failed: {why[0]}; Wisp processes: {processes('wisp.exe')}, page processes: {len(processes('msedgewebview2.exe'))}")
     print(f"[INFO] {out.stdout.strip()}", flush=True)
 def bar_command(text, expect):
     """Types `text` into Wisp's command bar and presses Enter (only if the top result matches `expect`)."""
@@ -139,17 +141,18 @@ schedule = [
 ]
 sched = os.path.join(os.environ["TEMP"], "wisp-visualizer-schedule.json")
 json.dump(schedule, open(sched, "w"))
-player = subprocess.Popen(["powershell", "-NoProfile", "-File", os.path.join(ROOT, "tests", "fakeplayer.ps1"), "-Schedule", sched],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-procs.append(player)
-
 def start_wisp():
     w = subprocess.Popen([WISP], cwd=ROOT, env=env)
     procs.append(w)
     time.sleep(8)  # startup, UI ready
     return w
 wisp = start_wisp()
+cdp("ready")
 check("Wisp alone starts no visualizer", not processes("stanza-overlay.exe"))
+player = subprocess.Popen(["powershell", "-NoProfile", "-File", os.path.join(ROOT, "tests", "fakeplayer.ps1"), "-Schedule", sched],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+procs.append(player)
+time.sleep(4)  # PowerShell starts, and the song has been playing for a moment
 
 bar_command("lyrics", "lyrics visualizer")
 check("\"lyrics\" opens the visualizer as Wisp's child", wait(8, lambda: children(wisp)), str(children(wisp)))
