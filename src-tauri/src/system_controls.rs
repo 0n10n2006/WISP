@@ -32,6 +32,7 @@ pub struct Playback {
 /// where the player was at `updated` (100 ns ticks since 1601); a playing
 /// track has moved on since then at `rate`. Clamped to the track, `None`
 /// without a usable timeline.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn timeline_position(
     start: i64,
     end: i64,

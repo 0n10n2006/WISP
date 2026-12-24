@@ -1014,7 +1014,8 @@ impl FileIndex {
                 // The whole word ("cost", not "Costa"): terms are plain letters.
                 // Not on a folder's first word: that's the root's label
                 // ("Music/…"), which would pull in the whole root.
-                let m = format!("name : \"{term}\" OR (folder : \"{term}\" NOT folder : ^\"{term}\")");
+                let m =
+                    format!("name : \"{term}\" OR (folder : \"{term}\" NOT folder : ^\"{term}\")");
                 let rows = stmt.query_map(params![m, kind], hit_from)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()
             })?;

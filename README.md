@@ -314,6 +314,7 @@ it, and it steps aside for fullscreen apps and games.
   Otherwise choose its `stanza-overlay.exe` in Settings → General → Lyrics visualizer (**Use the bundled one** goes
   back). For development, `WISP_VISUALIZER_EXE` overrides both. Without one, opening it says it isn't installed;
   nothing else changes.
+
 - It runs as Wisp's child process only while open, and closes with Wisp (also if Wisp crashes).
   Its log is `visualizer.log` in Wisp's log folder.
 
