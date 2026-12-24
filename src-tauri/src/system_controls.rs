@@ -82,6 +82,7 @@ pub enum MediaCommand {
     Previous,
 }
 
+#[cfg(not(windows))]
 fn unsupported() -> WispError {
     WispError::new(
         ErrorCode::Unsupported,
