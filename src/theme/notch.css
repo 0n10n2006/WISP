@@ -875,10 +875,19 @@ select.input {
 }
 .visualizer-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   margin-top: 10px;
   font-size: var(--text-sm);
+}
+/* One line always: the note beside it wraps instead. */
+.visualizer-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.visualizer-row .muted {
+  flex: 1 1 200px;
 }
 .tiles {
   grid-column: 1 / -1;

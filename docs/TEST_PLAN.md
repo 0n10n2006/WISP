@@ -16,6 +16,19 @@ No automated test needs a real Gemini key: Rust tests use `wiremock`, UI tests u
 
 Run as a **standard (non-admin) user**. Tick each item.
 
+### Lyrics visualizer
+
+Automatic: `cargo test -p wisp visualizer` (starting, closing, a stuck, old or crashing overlay, bursts of changes) and,
+on Windows in CI, a scripted player's real media session. By hand, with a Stanza overlay that supports `--feed`:
+
+- [ ] Play a song, type `lyrics`: the words follow the song; pause, seek and skip are followed within about a second.
+- [ ] Skip quickly through several songs: the lyrics end on the song that's playing.
+- [ ] Open the bar and the Controls tab while lyrics show: Wisp stays readable and clickable.
+- [ ] A fullscreen game or video hides the lyrics; leaving it brings them back.
+- [ ] Change the resolution or scale, and sleep and wake the PC: the lyrics still cover the screen.
+- [ ] Over a white window the current word can still be read.
+- [ ] Choose an overlay without `--feed`: Wisp says it's too old, once, and doesn't try again at the next start.
+
 ### Install & first run
 
 - [ ] Installer runs without admin rights; Wisp appears in Start.
