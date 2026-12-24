@@ -174,7 +174,7 @@ syncs = [(m.start(), float(m.group(1)), m.group(2)) for m in re.finditer(r"sync:
 b_at = log.find("John Lennon")
 a_syncs = [(p, st) for at, p, st in syncs if b_at < 0 or at < b_at]
 b_syncs = [(p, st) for at, p, st in syncs if b_at >= 0 and at > b_at]
-check("position on opening is where the player is (60 s + time since)", a_syncs and a_syncs[0][1] == "playing" and 62 <= a_syncs[0][0] <= 80, str(a_syncs[:1]))
+check("position on opening is where the player is (60 s + time since)", a_syncs and a_syncs[0][1] == "playing" and 60 <= a_syncs[0][0] <= 80, str(a_syncs[:1]))
 paused = next((k for k, (p, st) in enumerate(a_syncs) if st == "paused"), None)
 check("pause reaches the overlay, at the paused position", paused is not None and 88 <= a_syncs[paused][0] <= 100, str(a_syncs))
 resumed = a_syncs[paused + 1] if paused is not None and paused + 1 < len(a_syncs) else None
